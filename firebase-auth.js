@@ -774,6 +774,8 @@
 
       if (typeof closeAuthModal === 'function') closeAuthModal(true);
       if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
+      if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
+      if (typeof window.renderProductPage === 'function') window.renderProductPage();
       if (typeof showToast === 'function') {
         showToast('🎉 Welcome to VICEVAULT! VIP Account create ho gaya.');
       }
@@ -859,6 +861,8 @@
 
       if (typeof closeAuthModal === 'function') closeAuthModal(true);
       if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
+      if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
+      if (typeof window.renderProductPage === 'function') window.renderProductPage();
       if (typeof showToast === 'function') {
         showToast('👋 Welcome back, ' + userProfile.name + '!');
       }
@@ -951,6 +955,8 @@
         localStorage.setItem('vicevault_current_user', JSON.stringify(verifiedUser));
         localStorage.setItem('vicevault_vvip_active', verifiedUser.isVvip ? 'true' : 'false');
         if (typeof updateNavUserProfile === 'function') updateNavUserProfile(verifiedUser);
+        if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
+        if (typeof window.renderProductPage === 'function') window.renderProductPage();
       }
 
       closeOtpModal();
@@ -965,6 +971,11 @@
             window.openUserAddressModal(verifiedUser);
           }
         }, 400);
+      } else if (window._reopenVvipAfterAuth) {
+        window._reopenVvipAfterAuth = false;
+        setTimeout(() => {
+          if (typeof window.openVvipModal === 'function') window.openVvipModal();
+        }, 350);
       }
       return;
     }

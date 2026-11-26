@@ -53,7 +53,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-analytics-compat.js"></script>
-  <script src="firebase-config.js?v=3.0.0"></script>
+  <script src="firebase-config.js?v=3.1.0"></script>
 
         <style>
     /* Mobile Touch & Tap Latency Optimization */
@@ -1116,6 +1116,7 @@
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-medium text-white">${order.customer.name}</span>
               ${order.isVvipOrder ? `<span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[9px] font-black bg-gradient-to-r from-amber-500/20 to-purple-500/20 text-amber-300 border border-amber-400/40 shadow-sm">💎 VVIP+ (10% OFF)</span>` : ''}
+              ${order.vvipPassFee >= 69 ? `<span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/15 text-emerald-300 border border-emerald-400/40">+₹69 Pass</span>` : ''}
             </div>
             <div class="text-[11px] text-[#86868b] flex items-center gap-1 mt-0.5">
               <span>📞 ${order.customer.phone}</span>
@@ -1282,13 +1283,19 @@
             <span class="text-[#86868b]">Payment Mode:</span>
             <span class="font-semibold text-white">${order.paymentMethod || 'COD'}</span>
           </div>
+          ${order.vvipPassFee && order.vvipPassFee > 0 ? `
+          <div class="flex justify-between items-center text-xs text-amber-300">
+            <span>💎 VVIP+ Lifetime Pass Fee:</span>
+            <span class="font-bold">+₹${order.vvipPassFee}</span>
+          </div>
+          ` : ''}
           ${order.discount && order.discount > 0 ? `
           <div class="flex justify-between items-center text-xs">
             <span class="text-[#86868b]">Items Subtotal:</span>
             <span class="text-white">₹${order.subtotal || (order.total + order.discount)}</span>
           </div>
           <div class="flex justify-between items-center text-xs text-emerald-400">
-            <span>UPI Instant Discount:</span>
+            <span>Total Savings / Discount:</span>
             <span class="font-bold">-₹${order.discount}</span>
           </div>
           ` : ''}
@@ -1457,7 +1464,10 @@
                   ${(u.name || u.username || 'U').charAt(0).toUpperCase()}
                 </span>
                 <div class="min-w-0">
-                  <p class="font-bold text-white text-xs truncate">${u.name || 'User'}</p>
+                  <p class="font-bold text-white text-xs truncate flex items-center gap-1.5">
+                    <span>${u.name || 'User'}</span>
+                    ${u.isVvip ? `<span class="text-[8px] font-black text-amber-200 bg-gradient-to-r from-amber-500/25 to-purple-500/25 border border-amber-400/60 px-1.5 py-0.2 rounded-full shrink-0">💎 VVIP+</span>` : ''}
+                  </p>
                   <p class="text-[10px] text-[#86868b] font-mono truncate">@${u.username || 'user'}</p>
                 </div>
               </div>
@@ -1547,9 +1557,17 @@
             </div>
           </div>
 
-          <div class="p-3 rounded-2xl bg-black/40 border border-white/[0.06] text-[10px] text-[#86868b] space-y-1 font-mono">
+          <div class="p-3 rounded-2xl bg-black/40 border border-white/[0.06] text-[10px] text-[#86868b] space-y-2 font-mono">
             <div>User UID: <span class="text-white/70">${user.uid || user.id || 'N/A'}</span></div>
-            <div>Account Role: <span class="text-[#F0D9B5]">VIP Customer</span></div>
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                Membership: ${user.isVvip ? `<span class="text-amber-300 font-bold">💎 VVIP+ Lifetime Member (10% OFF)</span>` : `<span class="text-[#F0D9B5]">Standard VIP Customer</span>`}
+                ${user.vvipTransactionId ? `<div class="text-[10px] text-emerald-400 mt-0.5">VVIP+ Ref ID: ${user.vvipTransactionId}</div>` : ''}
+              </div>
+              <button type="button" onclick="toggleAdminUserVvip('${user.uid || user.id}', ${!user.isVvip})" class="px-2.5 py-1 rounded-lg ${user.isVvip ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30' : 'bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-400/40'} text-[10px] font-bold font-sans transition-colors cursor-pointer shrink-0">
+                ${user.isVvip ? 'Revoke VVIP+' : '💎 Grant VVIP+'}
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -1558,6 +1576,26 @@
       modal.classList.remove('opacity-0', 'pointer-events-none', 'invisible');
       modal.classList.add('opacity-100', 'pointer-events-auto', 'visible');
       if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    async function toggleAdminUserVvip(uid, nextState) {
+      if (!uid) return;
+      try {
+        await adminApiFetch('/api/admin/users/' + encodeURIComponent(uid) + '/vvip', {
+          method: 'PUT',
+          body: JSON.stringify({ isVvip: nextState })
+        });
+        const target = window._cachedAdminUsers.find(u => (u.uid === uid || u.id === uid));
+        if (target) {
+          target.isVvip = nextState;
+          if (nextState && !target.vvipTransactionId) target.vvipTransactionId = 'ADMIN-GRANTED';
+        }
+        updateUserCountsAndRender();
+        viewAdminUserDetail(encodeURIComponent(uid));
+        showAdminToast(nextState ? '💎 VVIP+ Membership granted!' : 'VVIP+ Membership revoked.');
+      } catch (err) {
+        showAdminToast('❌ VVIP update error: ' + err.message);
+      }
     }
 
     function closeAdminUserModal() {

@@ -53,8 +53,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-analytics-compat.js"></script>
-  <script src="firebase-config.js?v=3.0.0"></script>
-  <script src="firebase-auth.js?v=3.0.0"></script>
+  <script src="firebase-config.js?v=3.1.0"></script>
+  <script src="firebase-auth.js?v=3.1.0"></script>
 
         <style>
     /* Mobile Touch & Tap Latency Optimization */
@@ -296,6 +296,12 @@
 
       <!-- Right Actions (Cart, Orders, VIP Account) -->
       <div class="flex items-center space-x-2 sm:space-x-3">
+        <!-- VVIP+ Membership Trigger (Always Visible for New & Existing Users) -->
+        <button type="button" id="navVvipBtn" onclick="openVvipModal()" class="flex items-center gap-1 text-[11px] font-extrabold text-amber-200 bg-gradient-to-r from-amber-500/20 via-purple-600/25 to-amber-500/20 hover:from-amber-500/35 hover:to-purple-600/40 border border-amber-400/50 hover:border-amber-300 py-1.5 px-2.5 sm:px-3 rounded-full shadow-sm transition-all hover:scale-105 active:scale-95 cursor-pointer" title="VVIP+ Lifetime Pass — Flat 10% OFF Everything">
+          <span>💎</span>
+          <span id="navVvipBtnText">VVIP+ ₹69</span>
+        </button>
+
         <!-- Track Order Button (Mobile & Desktop) -->
         <button type="button" onclick="openTrackOrderModal()" class="flex items-center gap-1.5 text-xs text-[#f5f5f7] hover:text-[#F0D9B5] transition-all py-1.5 px-2.5 sm:px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] shadow-sm cursor-pointer" title="Track Live Order">
           <i data-lucide="truck" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
@@ -334,11 +340,18 @@
               <div class="min-w-0 flex-1">
                 <p class="font-bold text-white text-xs truncate" id="dropdownUserName">VIP Member</p>
                 <p class="text-[10px] text-[#86868b] truncate font-mono" id="dropdownUserPhone">Verified Member</p>
-                <span class="inline-block mt-0.5 text-[9px] font-bold text-[#F0D9B5] bg-[#F0D9B5]/10 px-1.5 py-0.2 rounded border border-[#F0D9B5]/30">VIP Member</span>
+                <span id="dropdownUserTierBadge" class="inline-block mt-0.5 text-[9px] font-bold text-[#F0D9B5] bg-[#F0D9B5]/10 px-1.5 py-0.2 rounded border border-[#F0D9B5]/30">VIP Member</span>
               </div>
             </div>
 
             <div class="space-y-1">
+              <button type="button" id="dropdownJoinVvipBtn" onclick="openVvipModal(); toggleUserProfileDropdown(false);" class="w-full text-left px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/15 to-purple-500/15 hover:from-amber-500/25 hover:to-purple-500/25 border border-amber-400/35 text-amber-200 flex items-center justify-between group transition-colors cursor-pointer">
+                <span class="flex items-center gap-2">
+                  <span>💎</span>
+                  <span class="font-bold">Get VVIP+ (10% OFF)</span>
+                </span>
+                <span class="text-[9px] text-black bg-amber-300 px-1.5 py-0.2 rounded font-black">₹69</span>
+              </button>
               <button type="button" onclick="openProfileModal('profile'); toggleUserProfileDropdown(false);" class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-white/[0.08] text-[#f5f5f7] flex items-center justify-between group transition-colors">
                 <span class="flex items-center gap-2">
                   <i data-lucide="user-cog" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
@@ -2064,33 +2077,76 @@
         </div>
       </div>
 
-      <!-- UPI Payment for ₹69 -->
-      <div class="apple-glass-inner p-4 rounded-2xl border border-white/[0.08] space-y-3">
+      <!-- STATE 1: ALREADY VVIP+ ACTIVE -->
+      <div id="vvipAlreadyActiveBox" class="hidden apple-glass-inner p-4 rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-emerald-950/40 via-amber-950/25 to-black/60 space-y-3 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-300 to-yellow-500 text-[#1A1A1F] flex items-center justify-center text-2xl mx-auto shadow-lg">💎</div>
+        <div>
+          <h4 class="text-sm font-extrabold text-amber-200">VVIP+ Lifetime Membership Active!</h4>
+          <p class="text-[11px] text-[#86868b] mt-1" id="vvipActiveAccountLabel">Flat 10% Extra Discount aapke account par activated hai.</p>
+          <p class="hidden text-[10px] text-emerald-400 font-mono mt-1" id="vvipActiveTxLabel"></p>
+        </div>
+        <button type="button" onclick="closeVvipModal()" class="w-full py-2.5 rounded-xl apple-glass-btn-primary font-bold text-xs cursor-pointer">
+          🛍️ Continue Shopping (10% OFF Active)
+        </button>
+      </div>
+
+      <!-- STATE 2: NEW / LOGGED-OUT USER ACCOUNT GATE -->
+      <div id="vvipAuthGateBox" class="hidden apple-glass-inner p-4 rounded-2xl border border-amber-400/35 bg-gradient-to-br from-amber-500/10 via-purple-950/30 to-black/60 space-y-3">
+        <div class="flex items-start gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 text-sm">👤</div>
+          <div class="text-xs">
+            <p class="font-bold text-amber-200">Naye User? Pehle Free VIP Account Banayein</p>
+            <p class="text-[11px] text-[#86868b] mt-0.5">Account connect hone se aapka ₹69 Lifetime VVIP+ Pass aur 10% Extra Discount humesha aapke account me safe rahega.</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button type="button" onclick="startNewUserVvipAuth('register')" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] text-[#1A1A1F] font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md hover:scale-[1.01] transition-all cursor-pointer">
+            <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+            <span>Naya Account Banayein</span>
+          </button>
+          <button type="button" onclick="startNewUserVvipAuth('login')" class="w-full py-2.5 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.15] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer">
+            <i data-lucide="log-in" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
+            <span>Sign In Karein</span>
+          </button>
+        </div>
+        <p class="text-[10px] text-[#86868b] text-center">💡 Tip: Cart se Checkout karte waqt bhi aap "Add VVIP+ Pass ₹69" tick karke direct order ke saath le sakte hain.</p>
+      </div>
+
+      <!-- STATE 3: UPI PAYMENT FOR ₹69 (LOGGED-IN USER) -->
+      <div id="vvipPaymentBox" class="apple-glass-inner p-4 rounded-2xl border border-white/[0.08] space-y-3">
         <div class="flex items-center justify-between text-xs pb-2 border-b border-white/[0.06]">
-          <span class="text-[#86868b]">Payable Amount:</span>
-          <span class="text-base font-extrabold text-amber-300 font-mono">₹69 Only</span>
+          <span class="text-[#86868b] truncate pr-2" id="vvipAccountBadge">Account Verified</span>
+          <span class="text-base font-extrabold text-amber-300 font-mono shrink-0">₹69 Only</span>
         </div>
 
         <div class="flex flex-col sm:flex-row items-center gap-3">
           <div class="w-24 h-24 bg-white p-1 rounded-xl shadow-md border border-amber-400/40 shrink-0 flex items-center justify-center">
-            <img src="images/upi_qr.jpg" alt="UPI QR ₹69" class="w-full h-full object-contain" onerror="this.src='https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=upi%3A%2F%2Fpay%3Fpa%3D7878075218%40yapl%26pn%3DVICEVAULT%26am%3D69%26cu%3DINR%26tn%3DVVIP%2BPass'">
+            <img id="vvipQrImg" src="images/upi_qr.jpg" alt="UPI QR ₹69" class="w-full h-full object-contain" onerror="this.src='https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=upi%3A%2F%2Fpay%3Fpa%3D7878075218%40yapl%26pn%3DVICEVAULT%26am%3D69%26cu%3DINR%26tn%3DVVIP%2BPass'">
           </div>
           <div class="space-y-1.5 text-xs text-left w-full">
-            <p class="text-[11px] text-[#86868b]">Scan QR or pay ₹69 to UPI ID:</p>
+            <p class="text-[11px] text-[#86868b]">Scan QR or pay ₹69 to <span id="vvipPayeeNameText" class="text-white font-semibold">VICEVAULT</span>:</p>
             <div class="flex items-center gap-1.5 font-mono text-white bg-black/60 px-2.5 py-1.5 rounded-lg border border-white/[0.1] text-xs">
-              <span class="flex-1 truncate">7878075218@yapl</span>
-              <button type="button" onclick="navigator.clipboard.writeText('7878075218@yapl'); showToast('UPI ID copied!');" class="text-[10px] text-amber-300 font-bold hover:underline">Copy</button>
+              <span id="vvipUpiIdText" class="flex-1 truncate">7878075218@yapl</span>
+              <button type="button" onclick="copyVvipUpiId()" class="text-[10px] text-amber-300 font-bold hover:underline cursor-pointer">Copy</button>
             </div>
-            <a href="upi://pay?pa=7878075218@yapl&pn=VICEVAULT&am=69&cu=INR&tn=VVIP%2BMembership" class="block w-full text-center py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-[11px] shadow-sm transition-all active:scale-95">
+            <a id="vvipDirectUpiBtn" href="upi://pay?pa=7878075218@yapl&pn=VICEVAULT&am=69&cu=INR&tn=VVIP%2BMembership" class="block w-full text-center py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-[11px] shadow-sm transition-all active:scale-95">
               📱 Tap to Pay ₹69 in GPay / PhonePe / Paytm
             </a>
           </div>
         </div>
 
-        <!-- Instant Activate Button -->
-        <button type="button" onclick="activateVvipMembership()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-[#1A1A1F] font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-400/25 hover:scale-[1.01] active:scale-[0.99] transition-all cursor-pointer">
+        <div class="space-y-1">
+          <label class="block text-[11px] font-semibold text-amber-200">12-Digit UPI Transaction ID / UTR *</label>
+          <input type="text" id="vvipUtrInput" placeholder="e.g. 402918274912 (Pay karne ke baad dalein)" maxlength="32" class="w-full px-3 py-2 bg-black/75 border border-amber-400/35 rounded-xl text-white font-mono text-xs placeholder-[#6e6e73] focus:outline-none focus:border-amber-300">
+          <p class="text-[10px] text-[#86868b]">GPay, PhonePe ya Paytm me ₹69 payment successful hone ke baad mila UTR / Ref ID dalein.</p>
+        </div>
+
+        <p id="vvipActivateError" class="hidden text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2"></p>
+
+        <!-- Activate Button -->
+        <button type="button" id="btnActivateVvip" onclick="activateVvipMembership()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-[#1A1A1F] font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-400/25 hover:scale-[1.01] active:scale-[0.99] transition-all cursor-pointer">
           <i data-lucide="check-circle-2" class="w-4 h-4 text-[#1A1A1F]"></i>
-          <span>⚡ Maine ₹69 Pay Kar Diya — Activate VVIP+ Club Now</span>
+          <span id="btnActivateVvipText">⚡ Verify UTR & Activate VVIP+ Club Now</span>
         </button>
       </div>
 
@@ -2544,9 +2600,86 @@
       return false;
     }
 
+    function startNewUserVvipAuth(mode = 'register') {
+      window._reopenVvipAfterAuth = true;
+      closeVvipModal();
+      openAuthModal(mode);
+      showToast(mode === 'login' ? 'Sign In karne ke baad VVIP+ Pass activate karein!' : 'Pehle apna VIP Account banayein, fir VVIP+ Pass unlock karein!');
+    }
+
+    function copyVvipUpiId() {
+      const el = document.getElementById('vvipUpiIdText');
+      const upiId = el ? el.textContent.trim() : '7878075218@yapl';
+      navigator.clipboard.writeText(upiId).then(() => {
+        showToast('UPI ID copied: ' + upiId);
+      }).catch(() => {
+        showToast('UPI ID: ' + upiId);
+      });
+    }
+
     function openVvipModal() {
       const modal = document.getElementById('vvipModal');
       if (!modal) return;
+
+      const curUser = getCurrentUser();
+      const isVvip = isVvipUser();
+      const alreadyBox = document.getElementById('vvipAlreadyActiveBox');
+      const authGateBox = document.getElementById('vvipAuthGateBox');
+      const paymentBox = document.getElementById('vvipPaymentBox');
+      const errEl = document.getElementById('vvipActivateError');
+
+      if (errEl) errEl.classList.add('hidden');
+
+      if (isVvip) {
+        if (alreadyBox) alreadyBox.classList.remove('hidden');
+        if (authGateBox) authGateBox.classList.add('hidden');
+        if (paymentBox) paymentBox.classList.add('hidden');
+        const activeAcctEl = document.getElementById('vvipActiveAccountLabel');
+        if (activeAcctEl && curUser) {
+          activeAcctEl.textContent = `${curUser.name || 'VIP Member'} (${curUser.email || ''}) — Flat 10% Extra Discount active on every order.`;
+        }
+        const txEl = document.getElementById('vvipActiveTxLabel');
+        if (txEl) {
+          if (curUser && curUser.vvipTransactionId) {
+            txEl.textContent = `Pass Ref ID: ${curUser.vvipTransactionId}`;
+            txEl.classList.remove('hidden');
+          } else {
+            txEl.classList.add('hidden');
+          }
+        }
+      } else if (!curUser) {
+        if (alreadyBox) alreadyBox.classList.add('hidden');
+        if (authGateBox) authGateBox.classList.remove('hidden');
+        if (paymentBox) paymentBox.classList.add('hidden');
+      } else {
+        if (alreadyBox) alreadyBox.classList.add('hidden');
+        if (authGateBox) authGateBox.classList.add('hidden');
+        if (paymentBox) paymentBox.classList.remove('hidden');
+
+        const acctBadge = document.getElementById('vvipAccountBadge');
+        if (acctBadge) {
+          acctBadge.innerHTML = `<span class="text-emerald-400 font-semibold">✓ Account: ${curUser.name || curUser.email}</span>`;
+        }
+
+        const settings = typeof getStorePaymentSettings === 'function' ? getStorePaymentSettings() : {};
+        const upiId = settings.upiId || '7878075218@yapl';
+        const payee = settings.payeeName || 'VICEVAULT Official Store';
+        const qrImgUrl = settings.qrImage || 'images/upi_qr.jpg';
+        const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payee)}&am=69&cu=INR&tn=${encodeURIComponent('VVIP+ Pass')}`;
+
+        const qrEl = document.getElementById('vvipQrImg');
+        if (qrEl) qrEl.src = qrImgUrl;
+        const payeeEl = document.getElementById('vvipPayeeNameText');
+        if (payeeEl) payeeEl.textContent = payee;
+        const upiEl = document.getElementById('vvipUpiIdText');
+        if (upiEl) upiEl.textContent = upiId;
+        const directEl = document.getElementById('vvipDirectUpiBtn');
+        if (directEl) directEl.href = upiUrl;
+
+        const utrInput = document.getElementById('vvipUtrInput');
+        if (utrInput) utrInput.value = '';
+      }
+
       openModal(modal);
       if (window.lucide && typeof window.lucide.createIcons === 'function') {
         lucide.createIcons();
@@ -2560,54 +2693,95 @@
     }
 
     async function activateVvipMembership() {
-      try {
-        localStorage.setItem('vicevault_vvip_active', 'true');
-        let curUser = getCurrentUser();
-        if (curUser) {
-          curUser.isVvip = true;
-          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
-          updateNavUserProfile(curUser);
-          updateProfileModalHeader(curUser);
+      let curUser = getCurrentUser();
+      if (!curUser) {
+        openVvipModal();
+        showToast('Pehle apna VIP Account banayein ya Sign In karein.');
+        return;
+      }
 
-          if (curUser.uid || curUser.id) {
-            const apiEndpoint = (window.__AUTH_API_BASE__ || '') + '/api/user/profile';
-            const headers = { 'Content-Type': 'application/json' };
-            try {
-              const fbUser = window.firebaseAuth ? window.firebaseAuth.currentUser : null;
-              if (fbUser && typeof fbUser.getIdToken === 'function') {
-                const token = await fbUser.getIdToken();
-                if (token) headers['Authorization'] = 'Bearer ' + token;
-              }
-            } catch (e) {}
-            fetch(apiEndpoint, {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({ uid: curUser.uid || curUser.id, email: curUser.email || '', isVvip: true })
-            }).catch(() => {});
-          }
+      const utrInput = document.getElementById('vvipUtrInput');
+      const errEl = document.getElementById('vvipActivateError');
+      const btn = document.getElementById('btnActivateVvip');
+      const btnText = document.getElementById('btnActivateVvipText');
+
+      const txId = utrInput ? utrInput.value.trim().replace(/\s+/g, '') : '';
+      if (!txId || txId.length < 6 || !/^[A-Za-z0-9_-]{6,60}$/.test(txId)) {
+        const msg = 'Kripya ₹69 UPI payment ka sahi 12-digit UTR / Transaction ID dalein (min 6 letters/digits).';
+        if (errEl) {
+          errEl.textContent = '❌ ' + msg;
+          errEl.classList.remove('hidden');
         }
-      } catch (e) {
-        console.error('VVIP activation error:', e);
+        showToast('❌ ' + msg);
+        if (utrInput) utrInput.focus();
+        return;
       }
 
-      if (typeof triggerFireworksCelebration === 'function') {
-        triggerFireworksCelebration();
-      }
-      renderCart();
-      if (typeof updateStoreVvipPricing === 'function') {
-        updateStoreVvipPricing();
-      }
-      if (typeof renderProfileOrders === 'function') {
-        renderProfileOrders();
-      }
-      const checkoutModalEl = document.getElementById('checkoutModal');
-      if (checkoutModalEl && !checkoutModalEl.classList.contains('hidden') && !checkoutModalEl.classList.contains('opacity-0')) {
-        const currentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'UPI / Online';
-        togglePaymentMethod(currentMethod);
-      }
+      if (errEl) errEl.classList.add('hidden');
+      if (btn) btn.disabled = true;
+      if (btnText) btnText.textContent = 'Activating VVIP+ Pass...';
 
-      closeVvipModal();
-      showToast('🎉 Mubarak ho! Aapka VVIP+ Pass activate ho gaya! Sabhi products aur orders par flat 10% extra discount unlock ho gaya hai.');
+      try {
+        const apiEndpoint = (window.__AUTH_API_BASE__ || '') + '/api/user/vvip/activate';
+        const headers = { 'Content-Type': 'application/json' };
+        try {
+          const fbUser = window.firebaseAuth ? window.firebaseAuth.currentUser : null;
+          if (fbUser && typeof fbUser.getIdToken === 'function') {
+            const token = await fbUser.getIdToken();
+            if (token) headers['Authorization'] = 'Bearer ' + token;
+          }
+        } catch (e) {}
+
+        const resp = await fetch(apiEndpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            uid: curUser.uid || curUser.id,
+            email: curUser.email || '',
+            transactionId: txId,
+            source: 'standalone'
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) {
+          throw new Error(data.error || 'VVIP+ activate karne mein samasya aayi.');
+        }
+
+        curUser = { ...curUser, ...(data.user || {}), isVvip: true, vvipTransactionId: txId };
+        localStorage.setItem('vicevault_vvip_active', 'true');
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
+        updateNavUserProfile(curUser);
+        updateProfileModalHeader(curUser);
+
+        if (typeof triggerFireworksCelebration === 'function') {
+          triggerFireworksCelebration();
+        }
+        renderCart();
+        if (typeof updateStoreVvipPricing === 'function') {
+          updateStoreVvipPricing();
+        }
+        if (typeof renderProfileOrders === 'function') {
+          renderProfileOrders();
+        }
+        const checkoutModalEl = document.getElementById('checkoutModal');
+        if (checkoutModalEl && !checkoutModalEl.classList.contains('hidden') && !checkoutModalEl.classList.contains('opacity-0')) {
+          const currentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'UPI / Online';
+          togglePaymentMethod(currentMethod);
+        }
+
+        closeVvipModal();
+        showToast('🎉 Mubarak ho! Aapka VVIP+ Pass permanently activate ho gaya! Sabhi products aur orders par flat 10% extra discount unlock ho gaya hai.');
+      } catch (err) {
+        const msg = err.message || 'VVIP+ activate nahi ho saka.';
+        if (errEl) {
+          errEl.textContent = '❌ ' + msg;
+          errEl.classList.remove('hidden');
+        }
+        showToast('❌ ' + msg);
+      } finally {
+        if (btn) btn.disabled = false;
+        if (btnText) btnText.textContent = '⚡ Verify UTR & Activate VVIP+ Club Now';
+      }
     }
 
     const productsDB = {
@@ -3314,7 +3488,10 @@
       toggleCart(false);
       renderCheckoutModalItems();
 
-      // Reset to Scan mode by default
+      // Reset Checkout VVIP upsell & Scan mode cleanly
+      checkoutAddVvipActive = false;
+      const vvipChk = document.getElementById('checkoutAddVvipCheckbox');
+      if (vvipChk) vvipChk.checked = false;
       switchUpiSubMode('scan');
       const upiCollectStatus = document.getElementById('upiCollectStatusBox');
       if (upiCollectStatus) upiCollectStatus.classList.add('hidden');
@@ -3404,12 +3581,20 @@
       try {
         if (curUser) {
           if (isVvip) curUser.isVvip = true;
+          if (vvipFee >= 69) curUser.vvipTransactionId = transactionId !== 'N/A' ? transactionId : orderId;
           if (custEmailVal && isValidEmailFormat(custEmailVal)) curUser.email = custEmailVal;
           curUser.address = document.getElementById('custAddress').value.trim();
           curUser.pincode = document.getElementById('custPincode').value.trim();
           curUser.city = document.getElementById('custCity').value.trim();
           curUser.state = document.getElementById('custState').value.trim();
           localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
+          if (vvipFee >= 69) {
+            updateNavUserProfile(curUser);
+            updateProfileModalHeader(curUser);
+          }
+        }
+        if (vvipFee >= 69 && typeof updateStoreVvipPricing === 'function') {
+          updateStoreVvipPricing();
         }
       } catch (e) {}
 
@@ -3430,6 +3615,7 @@
         subtotal: subtotalVal,
         discount: appliedDiscount,
         vvipDiscount: vvipDiscount,
+        vvipPassFee: vvipFee,
         isVvipOrder: isVvip,
         total: finalTotal,
         paymentMethod: paymentMethod,
@@ -4416,6 +4602,36 @@
       showToast('Aap Guest mode me browse kar rahe hain. Order karte waqt Sign Up karein!');
     }
 
+    function updateNavVvipBadgeState() {
+      const isVvip = isVvipUser();
+      const navVvipBtn = document.getElementById('navVvipBtn');
+      const navVvipText = document.getElementById('navVvipBtnText');
+      if (navVvipBtn && navVvipText) {
+        if (isVvip) {
+          navVvipText.textContent = 'VVIP+ Active';
+          navVvipBtn.className = 'flex items-center gap-1 text-[11px] font-black text-amber-200 bg-gradient-to-r from-purple-950/90 via-amber-900/60 to-purple-950/90 border border-amber-400/70 py-1.5 px-2.5 sm:px-3 rounded-full shadow-md shadow-amber-500/20 transition-all hover:scale-105 cursor-pointer';
+        } else {
+          navVvipText.textContent = 'VVIP+ ₹69';
+          navVvipBtn.className = 'flex items-center gap-1 text-[11px] font-extrabold text-amber-200 bg-gradient-to-r from-amber-500/20 via-purple-600/25 to-amber-500/20 hover:from-amber-500/35 hover:to-purple-600/40 border border-amber-400/50 hover:border-amber-300 py-1.5 px-2.5 sm:px-3 rounded-full shadow-sm transition-all hover:scale-105 active:scale-95 cursor-pointer';
+        }
+      }
+      const tierBadge = document.getElementById('dropdownUserTierBadge');
+      const joinBtn = document.getElementById('dropdownJoinVvipBtn');
+      if (tierBadge) {
+        if (isVvip) {
+          tierBadge.textContent = '💎 VVIP+ ELITE';
+          tierBadge.className = 'inline-block mt-0.5 text-[9px] font-black text-amber-200 bg-gradient-to-r from-purple-950 to-amber-900 px-2 py-0.5 rounded border border-amber-400/60';
+        } else {
+          tierBadge.textContent = 'VIP Member';
+          tierBadge.className = 'inline-block mt-0.5 text-[9px] font-bold text-[#F0D9B5] bg-[#F0D9B5]/10 px-1.5 py-0.2 rounded border border-[#F0D9B5]/30';
+        }
+      }
+      if (joinBtn) {
+        if (isVvip) joinBtn.classList.add('hidden');
+        else joinBtn.classList.remove('hidden');
+      }
+    }
+
     function updateNavGuestProfile() {
       const userLoginBtn = document.getElementById('userLoginBtn');
       const userProfileBtn = document.getElementById('userProfileBtn');
@@ -4429,6 +4645,7 @@
         userProfileBtn.classList.add('hidden');
         userProfileBtn.style.display = 'none';
       }
+      updateNavVvipBadgeState();
     }
 
     function checkUserAuth() {
@@ -4485,6 +4702,7 @@
       if (dropName) dropName.textContent = user.name || 'VIP Member';
       if (dropPhone) dropPhone.textContent = user.phone ? `+91 ${user.phone}` : (user.email || '');
       if (dropAvatar) dropAvatar.textContent = initial;
+      updateNavVvipBadgeState();
     }
 
     function prefillCheckoutUserDetails(user) {
@@ -4911,12 +5129,8 @@
           password: password
         });
 
-        // Open Step 2 Delivery Address modal
         if (signupRes && (signupRes.verified || signupRes.success)) {
           closeAuthModal(true);
-          setTimeout(() => {
-            openUserAddressModal({ name, email, phone: cleanPhone, addressCompleted: false });
-          }, 350);
         }
       } catch (err) {
         showToast(err.message || 'Registration failed. Kripya dobara try karein.');
@@ -4976,6 +5190,9 @@
             setTimeout(() => {
               openUserAddressModal(user);
             }, 400);
+          } else if (window._reopenVvipAfterAuth) {
+            window._reopenVvipAfterAuth = false;
+            setTimeout(() => openVvipModal(), 350);
           }
         }
       } catch (err) {
@@ -5019,6 +5236,10 @@
       const modal = document.getElementById('userAddressModal');
       if (!modal) return;
       modal.classList.add('hidden', 'opacity-0', 'pointer-events-none', 'invisible');
+      if (window._reopenVvipAfterAuth) {
+        window._reopenVvipAfterAuth = false;
+        setTimeout(() => openVvipModal(), 250);
+      }
     }
 
     async function handleSaveUserAddress(e) {
@@ -5104,6 +5325,10 @@
 
         showToast('✓ Delivery Address successfully save ho gaya!');
         closeUserAddressModal();
+        if (window._reopenVvipAfterAuth) {
+          window._reopenVvipAfterAuth = false;
+          setTimeout(() => openVvipModal(), 350);
+        }
       } catch (err) {
         console.error('Save address error:', err);
         showToast('❌ ' + (err.message || 'Address save karne mein error aaya.'));
@@ -5985,7 +6210,7 @@
             priceEl.innerHTML = `
               <div class="pt-2">
                 <p class="text-xs font-semibold text-[#f5f5f7]">${it.from ? 'From ' : ''}₹${it.reg} <span class="text-[#86868b] line-through font-normal">₹${it.old}</span></p>
-                <span class="block text-[10px] text-amber-300/80 font-medium mt-0.5">VVIP+ Price: ₹${it.vvip} (10% OFF)</span>
+                <button type="button" onclick="event.stopPropagation(); openVvipModal();" class="block text-[10px] text-amber-300 hover:text-amber-200 font-semibold mt-0.5 underline decoration-amber-400/50 cursor-pointer">💎 VVIP+ Price: ₹${it.vvip} (Join ₹69 →)</button>
               </div>
             `;
           }
