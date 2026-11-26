@@ -1,34 +1,310 @@
 rules_version = '2';
 
 // ===============================================================
-// VICEVAULT // Cloud Firestore Security Rules
+// Assumed Data Model (VICEVAULT E-Commerce Architecture)
 // ===============================================================
-// Real-time synchronization for e-commerce store, client auth,
-// order placement, address updates, and admin dashboard.
+//
+// Backend Architecture Note:
+// - Node.js + Express + Firebase Admin SDK handles all OTP generation/verification,
+//   account lockouts, user signup/creation, guest & authenticated order creation,
+//   admin order status updates, admin user directory queries, and store settings writes.
+// - Web clients sign in with Firebase Auth Custom Tokens issued by the backend.
+// - Firebase Admin SDK bypasses Security Rules; these rules strictly lock down
+//   all direct Web/Client SDK access.
+//
+// Collection: users
+// Document ID: userId (matches Firebase Authentication UID)
+// Fields:
+//   - uid: string (required, 1-128 chars, equals userId, immutable)
+//   - id: string (optional legacy field, 1-128 chars, immutable)
+//   - name: string (required, 1-100 chars)
+//   - username: string (optional, 1-100 chars)
+//   - email: string (required, valid email format, 5-150 chars, immutable)
+//   - phone: string (optional, max 20 chars, phone format or empty string)
+//   - whatsapp: string (optional, max 20 chars, phone format or empty string)
+//   - mobileWhatsAppSame: bool (optional)
+//   - emailVerified: bool (required, immutable on client; updated by Admin SDK only)
+//   - phoneVerified: bool (optional, immutable on client)
+//   - verifiedAt: timestamp (optional, <= request.time, immutable on client)
+//   - role: string (required, enum: ['customer', 'vip', 'member', 'admin'], immutable on client)
+//   - address: string (optional, max 500 chars)
+//   - street: string (optional, max 500 chars)
+//   - landmark: string (optional, max 200 chars)
+//   - city: string (optional, max 100 chars)
+//   - state: string (optional, max 100 chars)
+//   - pincode: string (optional, 4-10 digit string or empty string)
+//   - altPhone: string (optional, max 20 chars, phone format or empty string)
+//   - addressCompleted: bool (optional; when true requires non-empty street/address, city, pincode)
+//   - joinedDate: string (optional, max 50 chars, immutable)
+//   - photoURL: string (optional, valid http/https URL, max 500 chars)
+//   - createdAt: timestamp (required, <= request.time, immutable)
+//   - updatedAt: timestamp (optional, <= request.time; must be recent if modified)
+//
+// Collection: orders
+// Document ID: orderId (e.g., '#GTA-xxxxxx')
+// Access: Client read-only for authenticated owner (`resource.data.userId == request.auth.uid`).
+//         All create, update, and delete operations are Admin SDK only (server API routes).
+// Fields:
+//   - orderId: string (max 64 chars)
+//   - userId: string (1-128 chars for authenticated orders, or '' for guest orders)
+//   - date: string (formatted display timestamp, max 100 chars)
+//   - customer: map (shipping contact & address details)
+//   - items: list (purchased cart items)
+//   - subtotal: number (>= 0)
+//   - discount: number (>= 0)
+//   - vvipDiscount: number (>= 0)
+//   - isVvipOrder: bool
+//   - total: number (> 0)
+//   - paymentMethod: string (max 50 chars)
+//   - transactionId: string (max 100 chars)
+//   - status: string (enum: ['Pending', 'Confirmed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled'])
+//   - courier: string (max 100 chars)
+//   - trackingNumber: string (max 100 chars)
+//   - trackingLocation: string (max 500 chars)
+//   - createdAt: timestamp
+//   - updatedAt: timestamp
+//
+// Collection: storeSettings
+// Document ID: settingId (e.g., 'payment')
+// Access: Public read-only for non-sensitive storefront/UPI display settings.
+//         NEVER store API keys, secrets, credentials, or user PII in this collection.
+//         All writes are Admin SDK only.
+// Fields (for 'payment'):
+//   - upiId: string (public merchant UPI ID for checkout display)
+//   - payeeName: string (public store name)
+//   - upiDiscount: number (public UPI discount amount)
+//   - instructions: string (public checkout payment instructions)
+//   - qrImage: string (public QR asset path or URL)
+//   - updatedAt: timestamp
+//
+// Collection: otp
+// Document ID: email (normalized lowercase email)
+// Access: Server-only (Firebase Admin SDK). All client read/write denied.
+//
+// Collection: loginAttempts
+// Document ID: email (normalized lowercase email)
+// Access: Server-only (Firebase Admin SDK). All client read/write denied.
+//
+// Collection: otpRateLimits
+// Document ID: email (normalized lowercase email)
+// Access: Server-only (Firebase Admin SDK). All client read/write denied.
+//
+// Collection: verifiedEmails
+// Document ID: email (normalized lowercase email)
+// Access: Server-only (Firebase Admin SDK). All client read/write denied.
+//
+// ===============================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the user-scoped document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns the order document via userId field
+    function isOrderOwner() {
+      return isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+
+    // Verify uid field matches caller on create (when client create is used)
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist in resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate document contains only explicitly allowed fields (No Schema Pollution)
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ensure immutable fields cannot be added, altered, or deleted on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length bounds
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate optional string field length bounds
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    // Validate email format and size bounds
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 150 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate optional phone format (empty string allowed when phone is omitted)
+    function isValidOptionalPhone(phone) {
+      return phone is string &&
+        phone.size() <= 20 &&
+        (phone == "" || phone.matches("^[+]?[0-9 ()-]{1,20}$"));
+    }
+
+    // Validate URL format and length bounds
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validate ISO 8601 date string format and size bounds
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // Validate that a timestamp is recent (within last 5 minutes and not in the future)
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate complete users/{userId} document schema, types, and field constraints
+    function isValidUser(data) {
+      let allowedFields = [
+        'uid', 'id', 'name', 'username', 'email', 'phone', 'whatsapp',
+        'mobileWhatsAppSame', 'emailVerified', 'phoneVerified', 'verifiedAt',
+        'role', 'address', 'street', 'landmark', 'city', 'state', 'pincode',
+        'altPhone', 'addressCompleted', 'joinedDate', 'photoURL',
+        'createdAt', 'updatedAt'
+      ];
+      let requiredFields = [
+        'uid', 'name', 'email', 'role', 'emailVerified', 'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128)) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('username' in data) || (data.username is string && data.username.size() >= 1 && data.username.size() <= 100)) &&
+        isValidEmail(data.email) &&
+        (!('phone' in data) || isValidOptionalPhone(data.phone)) &&
+        (!('whatsapp' in data) || isValidOptionalPhone(data.whatsapp)) &&
+        (!('mobileWhatsAppSame' in data) || data.mobileWhatsAppSame is bool) &&
+        data.emailVerified is bool &&
+        (!('phoneVerified' in data) || data.phoneVerified is bool) &&
+        (!('verifiedAt' in data) || (data.verifiedAt is timestamp && data.verifiedAt <= request.time)) &&
+        data.role is string && data.role in ['customer', 'vip', 'member', 'admin'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time)) &&
+        (!('joinedDate' in data) || (data.joinedDate is string && data.joinedDate.size() <= 50)) &&
+        (!('photoURL' in data) || isValidUrl(data.photoURL)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 500)) &&
+        (!('street' in data) || (data.street is string && data.street.size() <= 500)) &&
+        (!('landmark' in data) || (data.landmark is string && data.landmark.size() <= 200)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 100)) &&
+        (!('state' in data) || (data.state is string && data.state.size() <= 100)) &&
+        (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 10 && (data.pincode == "" || data.pincode.matches("^[0-9]{4,10}$")))) &&
+        (!('altPhone' in data) || isValidOptionalPhone(data.altPhone)) &&
+        (!('addressCompleted' in data) || (
+          data.addressCompleted is bool &&
+          (!data.addressCompleted || (
+            (('street' in data && data.street is string && data.street.size() >= 1) ||
+             ('address' in data && data.address is string && data.address.size() >= 1)) &&
+            'city' in data && data.city is string && data.city.size() >= 1 &&
+            'pincode' in data && data.pincode is string && data.pincode.size() >= 4
+          ))
+        ));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
     // -------------------------------------------------------------
-    // USERS COLLECTION (Registered Users & Profiles)
+    // USERS COLLECTION (Private Profiles; Admin SDK Signup & Listing)
     // -------------------------------------------------------------
     match /users/{userId} {
-      // Allow read for user profile and admin dashboard customer directory
-      allow read: if true;
+      // Only the authenticated profile owner may fetch their own document.
+      allow get: if isOwner(userId);
 
-      // Allow users to create and update their profiles (e.g. signup, delivery address)
-      allow create, update: if true;
+      // Client collection listing, creation, and deletion are denied.
+      // Signup runs via Admin SDK (/api/auth/signup); admin listing runs via /api/admin/users.
+      allow list, create, delete: if false;
 
-      // Deletion prevented from client
-      allow delete: if false;
+      // Only the authenticated owner may update non-privileged profile/address fields.
+      // Prevents privilege escalation (role, emailVerified) and enforces strict schema/size limits.
+      allow update: if isOwner(userId) &&
+                       uidNotModified() &&
+                       isValidUser(request.resource.data) &&
+                       request.resource.data.uid == userId &&
+                       ('role' in resource.data && request.resource.data.role == resource.data.role) &&
+                       ('emailVerified' in resource.data && request.resource.data.emailVerified == resource.data.emailVerified) &&
+                       areImmutableFieldsUnchanged([
+                         'uid', 'id', 'email', 'role', 'emailVerified',
+                         'phoneVerified', 'verifiedAt', 'createdAt', 'joinedDate'
+                       ]) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'name', 'username', 'phone', 'whatsapp', 'mobileWhatsAppSame',
+                         'address', 'street', 'landmark', 'city', 'state', 'pincode',
+                         'altPhone', 'addressCompleted', 'photoURL', 'updatedAt'
+                       ]) &&
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt']) ||
+                        isRecent(request.resource.data.updatedAt));
     }
 
     // -------------------------------------------------------------
-    // ORDERS COLLECTION
+    // ORDERS COLLECTION (Private Owner Read-Only; Server-Only Writes)
     // -------------------------------------------------------------
     match /orders/{orderId} {
-      // Allow customers to place orders and admin dashboard to read/manage orders
-      allow read, write: if true;
+      // Authenticated customers can read/list only their own orders (userId == request.auth.uid).
+      // Client queries must constrain `.where('userId', '==', request.auth.uid)`.
+      allow get: if isAuthenticated() && resource != null && resource.data.userId == request.auth.uid;
+      allow list: if isOrderOwner();
+
+      // Order creation goes through validated POST /api/orders; admin updates go through
+      // authenticated server API routes using Firebase Admin SDK.
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------
+    // STORE SETTINGS COLLECTION (Public Non-Sensitive UPI Display Info)
+    // -------------------------------------------------------------
+    match /storeSettings/{settingId} {
+      // Non-sensitive public UPI display info only; writes restricted to Admin SDK.
+      allow read: if true;
+      allow write: if false;
     }
 
     // -------------------------------------------------------------

@@ -491,7 +491,7 @@
     let serverSuccess = false;
     let expiry = Date.now() + (15 * 60 * 1000);
 
-    // 1. PRIMARY: Call VPS / Node.js backend to deliver REAL 6-digit OTP via Gmail SMTP!
+    // Strictly call Production Backend to generate HMAC OTP & deliver via Gmail SMTP
     try {
       const data = await callAuthApi('/api/auth/send-otp', { email: email });
       if (data && data.success) {
@@ -504,49 +504,37 @@
         }
       }
     } catch (apiErr) {
-      console.warn('Backend send-otp notice:', apiErr);
-
-      // Check if user is locked out on server (5 failed attempts)
-      if (apiErr.status === 429 || (apiErr.data && apiErr.data.lockedUntil)) {
-        const remaining = apiErr.data && apiErr.data.lockedUntil 
-          ? Math.max(0, Math.ceil((apiErr.data.lockedUntil - Date.now()) / 1000))
-          : (12 * 3600);
+      if (apiErr.data && apiErr.data.locked) {
+        const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
         start12HourLockoutTimer(remaining);
         if (sendBtn) sendBtn.disabled = false;
         if (sendBtnText) sendBtnText.textContent = 'Send OTP';
         return;
       }
 
-      // Check for specific client/server error messages
-      if (apiErr.status && apiErr.status >= 400 && apiErr.status < 500 && apiErr.message) {
-        if (errEl) {
-          errEl.textContent = apiErr.message;
-          errEl.classList.remove('hidden');
-        }
-        if (typeof showToast === 'function') {
-          showToast(`❌ ${apiErr.message}`);
-        }
-        if (sendBtn) sendBtn.disabled = false;
-        if (sendBtnText) sendBtnText.textContent = 'Send OTP';
-        return;
+      const errMsg = apiErr.message || 'Verification email bhejne mein samasya aayi. Kripya server connection check karein.';
+      if (errEl) {
+        errEl.textContent = errMsg;
+        errEl.classList.remove('hidden');
       }
-
-      // If backend is unreachable or offline, graceful fallback
-      console.info('Using client-side fallback OTP generator');
+      if (typeof showToast === 'function') {
+        showToast(`❌ ${errMsg}`);
+      }
+      if (sendBtn) sendBtn.disabled = false;
+      if (sendBtnText) sendBtnText.textContent = 'Send OTP';
+      return;
     }
 
-    // 2. FALLBACK: If backend is completely offline or network blocked
     if (!serverSuccess) {
-      const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
-      window._clientGeneratedOtp = {
-        email: email,
-        otp: generatedOtp,
-        expiresAt: expiry,
-        attempts: 0
-      };
-      if (typeof showToast === 'function') {
-        showToast(`✉️ Verification OTP: ${generatedOtp} (Kripya yahan enter karein)`);
+      const errMsg = 'OTP email send nahi ho saka. Kripya thodi der baad dobara try karein.';
+      if (errEl) {
+        errEl.textContent = errMsg;
+        errEl.classList.remove('hidden');
       }
+      if (typeof showToast === 'function') showToast(`❌ ${errMsg}`);
+      if (sendBtn) sendBtn.disabled = false;
+      if (sendBtnText) sendBtnText.textContent = 'Send OTP';
+      return;
     }
 
     // Expand inline OTP section smoothly
@@ -616,7 +604,7 @@
     let customToken = null;
     let serverErrMessage = '';
 
-    // 1. PRIMARY: Verify against VPS Server HMAC & 12-hour lockout rules
+    // Strictly verify against Production Server HMAC & 12-hour lockout rules
     try {
       const data = await callAuthApi('/api/auth/verify-otp', { email: email, otp: otp });
       if (data && data.success) {
@@ -624,13 +612,10 @@
         if (data.customToken) customToken = data.customToken;
       }
     } catch (apiErr) {
-      console.warn('Backend verify-otp notice:', apiErr);
-
-      if (apiErr.status === 429 || (apiErr.data && apiErr.data.lockedUntil)) {
-        const remaining = apiErr.data && apiErr.data.lockedUntil 
-          ? Math.max(0, Math.ceil((apiErr.data.lockedUntil - Date.now()) / 1000))
-          : (12 * 3600);
+      if (apiErr.data && apiErr.data.locked) {
+        const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
         start12HourLockoutTimer(remaining);
+        clearInlineRegOtpBoxes();
         if (verifyBtn) verifyBtn.disabled = false;
         if (verifyBtnText) verifyBtnText.textContent = 'Verify OTP & Unlock Email';
         return;
@@ -641,27 +626,7 @@
       }
     }
 
-    // 2. FALLBACK: Check client-side generated OTP if backend was unreachable
     if (!isOtpValid) {
-      const clientRecord = window._clientGeneratedOtp;
-      if (clientRecord && clientRecord.email === email && clientRecord.otp === otp && Date.now() < clientRecord.expiresAt) {
-        isOtpValid = true;
-      }
-    }
-
-    if (!isOtpValid) {
-      const clientRecord = window._clientGeneratedOtp;
-      if (clientRecord) {
-        clientRecord.attempts = (clientRecord.attempts || 0) + 1;
-        if (clientRecord.attempts >= 5) {
-          start12HourLockoutTimer(12 * 3600);
-          clearInlineRegOtpBoxes();
-          if (verifyBtn) verifyBtn.disabled = false;
-          if (verifyBtnText) verifyBtnText.textContent = 'Verify OTP & Unlock Email';
-          return;
-        }
-      }
-
       if (errEl) {
         errEl.textContent = serverErrMessage || 'Galat OTP! Kripya dobara check karein.';
         errEl.classList.remove('hidden');
@@ -744,110 +709,68 @@
 
     let userProfile = null;
     let customToken = window._verifiedCustomToken || null;
-    let serverCompleted = false;
+    let serverRes = null;
 
-    // 1. PRIMARY: Call VPS Backend Server /api/auth/signup
+    // 1. Strictly register through Backend Server /api/auth/signup
     try {
-      const serverRes = await callAuthApi('/api/auth/signup', {
+      serverRes = await callAuthApi('/api/auth/signup', {
         name: name.trim(),
         email: normEmail,
         password: password,
         phone: formattedPhone
       });
-
-      if (serverRes && serverRes.success) {
-        serverCompleted = true;
-        customToken = serverRes.customToken || customToken;
-        userProfile = serverRes.user || {
-          id: serverRes.uid,
-          uid: serverRes.uid,
-          name: name.trim(),
-          username: name.trim(),
-          email: normEmail,
-          phone: formattedPhone,
-          whatsapp: formattedPhone,
-          mobileWhatsAppSame: true,
-          emailVerified: true,
-          phoneVerified: true,
-          addressCompleted: false,
-          role: 'customer',
-          joinedDate: new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' })
-        };
-      }
     } catch (apiErr) {
-      console.warn('Backend signup notice:', apiErr);
-      if (apiErr.status && apiErr.status >= 400 && apiErr.status < 500 && apiErr.message) {
-        throw new Error(apiErr.message);
+      if (apiErr.data && apiErr.data.locked) {
+        const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
+        start12HourLockoutTimer(remaining);
       }
-      // If server unreachable, proceed to client Firebase fallback below
+      throw new Error(apiErr.message || 'Signup server se connect nahi ho saka. Kripya kuch der baad try karein.');
     }
 
-    // 2. Client Firebase SDK Sign-in via Custom Token or Direct Creation
-    if (serverCompleted && customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
+    if (!serverRes || !serverRes.success) {
+      throw new Error((serverRes && serverRes.error) || 'Signup process fail ho gaya. Kripya dobara try karein.');
+    }
+
+    // Account created/exists but requires OTP verification before sign-in
+    if (!serverRes.verified) {
+      openOtpModal(normEmail, serverRes.expiresAt);
+      if (typeof showToast === 'function') {
+        showToast('✉️ ' + (serverRes.message || 'OTP aapki email par bhej diya gaya hai! Verify karke account activate karein.'));
+      }
+      return { success: false, requiresOtp: true, email: normEmail, uid: serverRes.uid };
+    }
+
+    customToken = serverRes.customToken || customToken;
+    userProfile = serverRes.user || {
+      id: serverRes.uid,
+      uid: serverRes.uid,
+      name: name.trim(),
+      username: name.trim(),
+      email: normEmail,
+      phone: formattedPhone,
+      whatsapp: formattedPhone,
+      mobileWhatsAppSame: true,
+      emailVerified: true,
+      phoneVerified: Boolean(cleanPhone),
+      addressCompleted: false,
+      isVvip: false,
+      role: 'customer',
+      joinedDate: new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' })
+    };
+
+    // 2. Client Firebase SDK Sign-in via Server Custom Token
+    if (customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
       try {
         await window.firebaseAuth.signInWithCustomToken(customToken);
       } catch (stErr) {
         console.warn('signInWithCustomToken notice:', stErr);
       }
-    } else if (!serverCompleted) {
-      // Fallback: Direct Firebase Authentication
-      if (!window.firebaseAuth) {
-        throw new Error('Firebase Auth connect nahi ho saka. Kripya page refresh karein.');
-      }
-
-      const userCred = await window.firebaseAuth.createUserWithEmailAndPassword(normEmail, password);
-      const user = userCred.user;
-
-      if (user && user.updateProfile) {
-        try {
-          await user.updateProfile({ displayName: name.trim() });
-        } catch (pErr) {}
-      }
-
-      userProfile = {
-        id: user.uid,
-        uid: user.uid,
-        name: name.trim(),
-        username: name.trim(),
-        email: normEmail,
-        phone: formattedPhone,
-        whatsapp: formattedPhone,
-        mobileWhatsAppSame: true,
-        emailVerified: true,
-        phoneVerified: true,
-        addressCompleted: false,
-        role: 'customer',
-        joinedDate: new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' })
-      };
-
-      if (window.firebaseDb) {
-        try {
-          await window.firebaseDb.collection('users').doc(user.uid).set({
-            ...userProfile,
-            createdAt: (window.firebase && window.firebase.firestore ? firebase.firestore.FieldValue.serverTimestamp() : new Date().toISOString()),
-            updatedAt: (window.firebase && window.firebase.firestore ? firebase.firestore.FieldValue.serverTimestamp() : new Date().toISOString())
-          }, { merge: true });
-        } catch (fsErr) {
-          console.warn('Firestore write warning:', fsErr);
-        }
-      }
     }
 
-    // 3. Update localStorage profile & registered users directory
+    // 3. Save current user's own session ONLY (no shared customer directory in localStorage)
     if (userProfile) {
       localStorage.setItem('vicevault_current_user', JSON.stringify(userProfile));
-
-      try {
-        const regUsersRaw = localStorage.getItem('vicevault_registered_users');
-        let regUsers = regUsersRaw ? JSON.parse(regUsersRaw) : [];
-        const existingIdx = regUsers.findIndex(u => (u.email && u.email.toLowerCase() === normEmail) || (u.uid && u.uid === userProfile.uid));
-        if (existingIdx !== -1) {
-          regUsers[existingIdx] = { ...regUsers[existingIdx], ...userProfile };
-        } else {
-          regUsers.unshift(userProfile);
-        }
-        localStorage.setItem('vicevault_registered_users', JSON.stringify(regUsers));
-      } catch (e) {}
+      localStorage.setItem('vicevault_vvip_active', userProfile.isVvip ? 'true' : 'false');
 
       if (typeof closeAuthModal === 'function') closeAuthModal(true);
       if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
@@ -869,7 +792,7 @@
   }
 
   // ==========================================
-  // LOGIN FLOW (Unified VPS Backend & Cloud Firestore)
+  // LOGIN FLOW (Strictly Enforced Server Auth + Lockout)
   // ==========================================
   async function handleLogin({ identifier, password }) {
     ensureModals();
@@ -880,115 +803,59 @@
 
     const normEmail = identifier.trim().toLowerCase();
 
-    let serverCompleted = false;
+    let serverRes = null;
     let customToken = null;
     let userProfile = null;
 
-    // 1. PRIMARY: Call VPS Backend Server /api/auth/login
     try {
-      const serverRes = await callAuthApi('/api/auth/login', {
+      serverRes = await callAuthApi('/api/auth/login', {
         email: normEmail,
         password: password
       });
-
-      if (serverRes && serverRes.success) {
-        serverCompleted = true;
-        customToken = serverRes.customToken;
-        userProfile = serverRes.user;
-      } else if (serverRes && serverRes.requiresOtp) {
-        openOtpModal(normEmail);
-        if (typeof showToast === 'function') {
-          showToast('✉️ ' + (serverRes.message || 'OTP aapki email par bheja gaya hai.'));
-        }
-        return { success: false, requiresOtp: true };
-      }
     } catch (apiErr) {
-      console.warn('Backend login notice:', apiErr);
-
-      if (apiErr.status === 429 || (apiErr.data && apiErr.data.lockedUntil)) {
-        const remaining = apiErr.data && apiErr.data.lockedUntil 
-          ? Math.max(0, Math.ceil((apiErr.data.lockedUntil - Date.now()) / 1000))
-          : (12 * 3600);
+      if (apiErr.data && apiErr.data.locked) {
+        const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
         start12HourLockoutTimer(remaining);
         throw new Error(`🔒 Account lock hai. Kripya ${formatRemainingDuration(remaining)} baad try karein.`);
       }
 
       if (apiErr.status === 403 && apiErr.data && apiErr.data.requiresOtp) {
-        openOtpModal(normEmail);
+        openOtpModal(normEmail, apiErr.data.expiresAt);
         if (typeof showToast === 'function') {
-          showToast('✉️ ' + (apiErr.data.message || 'Email verification ke liye OTP bheja gaya hai.'));
+          showToast('✉️ ' + (apiErr.data.error || apiErr.data.message || 'Email verification ke liye OTP bheja gaya hai.'));
         }
         return { success: false, requiresOtp: true };
       }
 
-      if (apiErr.status && apiErr.status >= 400 && apiErr.status < 500 && apiErr.message) {
-        throw new Error(apiErr.message);
-      }
-      // If server unreachable, fall through to client Firebase SDK
+      throw new Error(apiErr.message || 'Authentication server se connect nahi ho saka. Kripya dobara try karein.');
     }
 
-    // 2. Client Firebase SDK sign-in
-    if (serverCompleted && customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
+    if (serverRes && serverRes.requiresOtp) {
+      openOtpModal(normEmail, serverRes.expiresAt);
+      if (typeof showToast === 'function') {
+        showToast('✉️ ' + (serverRes.message || 'OTP aapki email par bheja gaya hai.'));
+      }
+      return { success: false, requiresOtp: true };
+    }
+
+    if (!serverRes || !serverRes.success || !serverRes.user) {
+      throw new Error((serverRes && serverRes.error) || 'Login fail ho gaya.');
+    }
+
+    customToken = serverRes.customToken;
+    userProfile = serverRes.user;
+
+    if (customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
       try {
         await window.firebaseAuth.signInWithCustomToken(customToken);
       } catch (stErr) {
         console.warn('signInWithCustomToken notice:', stErr);
       }
-    } else if (!serverCompleted) {
-      // Fallback: Direct Firebase Authentication
-      if (!window.firebaseAuth) {
-        throw new Error('Firebase Auth initialize nahi hua. Kripya page refresh karein.');
-      }
-
-      const userCred = await window.firebaseAuth.signInWithEmailAndPassword(normEmail, password);
-      const user = userCred.user;
-
-      let userDoc = {};
-      if (window.firebaseDb) {
-        try {
-          const snap = await window.firebaseDb.collection('users').doc(user.uid).get();
-          if (snap.exists) userDoc = snap.data();
-        } catch (fsErr) {}
-      }
-
-      userProfile = {
-        id: user.uid,
-        uid: user.uid,
-        name: userDoc.name || userDoc.username || user.displayName || normEmail.split('@')[0],
-        username: userDoc.username || userDoc.name || normEmail.split('@')[0],
-        email: normEmail,
-        phone: userDoc.phone || '',
-        whatsapp: userDoc.whatsapp || userDoc.phone || '',
-        mobileWhatsAppSame: true,
-        street: userDoc.street || userDoc.address || '',
-        address: userDoc.address || userDoc.street || '',
-        landmark: userDoc.landmark || '',
-        city: userDoc.city || '',
-        state: userDoc.state || '',
-        pincode: userDoc.pincode || '',
-        altPhone: userDoc.altPhone || '',
-        addressCompleted: Boolean(userDoc.addressCompleted || userDoc.street || userDoc.address),
-        emailVerified: true,
-        phoneVerified: true,
-        role: userDoc.role || 'customer',
-        joinedDate: userDoc.joinedDate || new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' })
-      };
     }
 
     if (userProfile) {
       localStorage.setItem('vicevault_current_user', JSON.stringify(userProfile));
-
-      try {
-        const regUsersRaw = localStorage.getItem('vicevault_registered_users');
-        let regUsers = regUsersRaw ? JSON.parse(regUsersRaw) : [];
-        const idx = regUsers.findIndex(u => (u.email && u.email.toLowerCase() === normEmail) || (u.uid && u.uid === userProfile.uid));
-        if (idx !== -1) {
-          regUsers[idx] = { ...regUsers[idx], ...userProfile };
-        } else {
-          regUsers.unshift(userProfile);
-        }
-        localStorage.setItem('vicevault_registered_users', JSON.stringify(regUsers));
-      } catch (e) {}
+      localStorage.setItem('vicevault_vvip_active', userProfile.isVvip ? 'true' : 'false');
 
       if (typeof closeAuthModal === 'function') closeAuthModal(true);
       if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
@@ -1046,35 +913,27 @@
 
     let verified = false;
     let customToken = null;
+    let verifiedUser = null;
     let serverErrMessage = '';
 
-    // 1. PRIMARY: Verify with VPS backend
+    // Strictly verify OTP with backend server
     try {
       const data = await callAuthApi('/api/auth/verify-otp', { email, otp });
       if (data && data.success) {
         verified = true;
         customToken = data.customToken;
+        verifiedUser = data.user || null;
       }
     } catch (apiErr) {
-      console.warn('Backend verify-otp notice:', apiErr);
-      if (apiErr.status === 429 || (apiErr.data && apiErr.data.lockedUntil)) {
-        const remaining = apiErr.data && apiErr.data.lockedUntil 
-          ? Math.max(0, Math.ceil((apiErr.data.lockedUntil - Date.now()) / 1000))
-          : (12 * 3600);
+      if (apiErr.data && apiErr.data.locked) {
+        const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
         start12HourLockoutTimer(remaining);
+        clearOtpBoxes();
         verifyBtns.forEach(b => { b.disabled = false; });
         btnTexts.forEach(t => { t.textContent = 'Verify & Unlock Account'; });
         return;
       }
       if (apiErr.message) serverErrMessage = apiErr.message;
-    }
-
-    // 2. FALLBACK: Client generated OTP check
-    if (!verified) {
-      const clientRecord = window._clientGeneratedOtp;
-      if (clientRecord && clientRecord.otp === otp && Date.now() < clientRecord.expiresAt) {
-        verified = true;
-      }
     }
 
     if (verified) {
@@ -1088,9 +947,24 @@
         } catch (e) {}
       }
 
+      if (verifiedUser) {
+        localStorage.setItem('vicevault_current_user', JSON.stringify(verifiedUser));
+        localStorage.setItem('vicevault_vvip_active', verifiedUser.isVvip ? 'true' : 'false');
+        if (typeof updateNavUserProfile === 'function') updateNavUserProfile(verifiedUser);
+      }
+
       closeOtpModal();
+      if (typeof closeAuthModal === 'function') closeAuthModal(true);
       if (typeof showToast === 'function') {
-        showToast('🎉 OTP verify ho gaya!');
+        showToast('🎉 OTP verify ho gaya! Account logged in & unlocked.');
+      }
+
+      if (verifiedUser && !verifiedUser.addressCompleted && !verifiedUser.address && !verifiedUser.street) {
+        setTimeout(() => {
+          if (typeof window.openUserAddressModal === 'function') {
+            window.openUserAddressModal(verifiedUser);
+          }
+        }, 400);
       }
       return;
     }
@@ -1125,9 +999,21 @@
         return;
       }
     } catch (e) {
-      console.warn('Backend resend notice, fallback to register sender:', e);
+      if (typeof showToast === 'function') {
+        showToast('❌ ' + (e.message || 'Naya OTP bhejne mein error aaya.'));
+      }
     }
-    sendOtpFromRegisterForm();
+  }
+
+  async function sendOtpForEmail(email) {
+    return callAuthApi('/api/auth/send-otp', { email: String(email || '').trim().toLowerCase() });
+  }
+
+  async function verifyOtpForEmail(email, otp) {
+    return callAuthApi('/api/auth/verify-otp', {
+      email: String(email || '').trim().toLowerCase(),
+      otp: String(otp || '').trim()
+    });
   }
 
   // ==========================================
@@ -1261,6 +1147,8 @@
     sendOtpFromRegisterForm,
     verifyOtpFromRegisterForm,
     resendOtpFromRegisterForm,
+    sendOtpForEmail,
+    verifyOtpForEmail,
     openOtpModal,
     closeOtpModal,
     openVerifyGateModal,

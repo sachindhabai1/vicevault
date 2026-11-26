@@ -53,7 +53,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-analytics-compat.js"></script>
-  <script src="firebase-config.js?v=2.4.0"></script>
+  <script src="firebase-config.js?v=3.0.0"></script>
 
         <style>
     /* Mobile Touch & Tap Latency Optimization */
@@ -247,6 +247,46 @@
   </div>
 
 
+  <!-- ADMIN AUTH LOCK SCREEN -->
+  <div id="adminAuthOverlay" class="fixed inset-0 z-[100] bg-black/95 backdrop-blur-2xl flex items-center justify-center p-4">
+    <div class="w-full max-w-md apple-glass-panel rounded-3xl p-7 sm:p-8 space-y-6 border border-[#F0D9B5]/30 shadow-2xl">
+      <div class="text-center space-y-2">
+        <div class="w-12 h-12 rounded-2xl bg-[#F0D9B5]/15 border border-[#F0D9B5]/40 text-[#F0D9B5] flex items-center justify-center mx-auto">
+          <i data-lucide="shield-lock" class="w-6 h-6"></i>
+        </div>
+        <h1 class="text-xl font-bold text-white tracking-tight">VICEVAULT Admin Control</h1>
+        <p class="text-xs text-[#86868b]">Authorized personnel only. Enter admin password to unlock orders, customers, and payment settings.</p>
+      </div>
+
+      <form onsubmit="submitAdminLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-[11px] font-semibold text-white/80 mb-1.5 uppercase tracking-wider">Admin Password</label>
+          <div class="relative">
+            <i data-lucide="key-round" class="w-4 h-4 text-[#86868b] absolute left-3.5 top-3"></i>
+            <input type="password" id="adminLoginPassword" required autocomplete="current-password" placeholder="Enter production admin password" class="w-full apple-glass-input rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+            <button type="button" onclick="toggleAdminPassVisibility()" class="absolute right-3 top-2.5 text-[#86868b] hover:text-white">
+              <i id="adminPassEyeIcon" data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <p id="adminLoginError" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2"></p>
+
+        <button type="submit" id="btnAdminUnlock" class="w-full py-3 rounded-xl text-xs font-bold apple-glass-btn-primary shadow-lg flex items-center justify-center gap-2 cursor-pointer">
+          <i data-lucide="unlock" class="w-4 h-4"></i>
+          <span>Unlock Admin Portal</span>
+        </button>
+      </form>
+
+      <div class="pt-2 border-t border-white/[0.08] text-center">
+        <a href="index.html" class="text-xs text-[#86868b] hover:text-[#F0D9B5] transition-colors inline-flex items-center gap-1">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+          <span>Back to Public Storefront</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
   <!-- TOP HEADER -->
   <header class="sticky top-0 z-40 apple-glass-nav">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -279,6 +319,18 @@
           <button onclick="exportOrdersToCSV()" class="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full apple-glass-pill text-xs text-[#f5f5f7] hover:text-white transition-colors">
             <i data-lucide="download" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
             <span>Export CSV</span>
+          </button>
+
+          <!-- Refresh Live Data Button -->
+          <button onclick="refreshAllAdminData()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full apple-glass-pill text-xs text-[#f5f5f7] hover:text-white transition-colors cursor-pointer" title="Refresh Orders & Users">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
+            <span class="hidden sm:inline">Refresh</span>
+          </button>
+
+          <!-- Logout Admin Session -->
+          <button onclick="logoutAdminSession()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs text-rose-300 transition-colors cursor-pointer">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Lock</span>
           </button>
 
           <!-- Back to Store Website Button -->
@@ -669,6 +721,7 @@
 
     const STORAGE_KEY = 'gta_orders_vault';
     const PAYMENT_SETTINGS_KEY = 'gta_payment_settings';
+    const ADMIN_TOKEN_KEY = 'vicevault_admin_token';
 
     const DEFAULT_PAYMENT_SETTINGS = {
       upiId: '7878075218@yapl',
@@ -681,6 +734,148 @@
     let currentFilter = 'all';
     let currentSearch = '';
     let customUploadedQrData = 'images/upi_qr.jpg';
+    window._cachedAdminOrders = [];
+    window._cachedAdminUsers = [];
+
+    function getAdminApiBase() {
+      if (window.__API_BASE__ !== undefined && window.__API_BASE__ !== null) return window.__API_BASE__;
+      const loc = window.location || {};
+      if (loc.hostname && !loc.hostname.endsWith('.github.io') && loc.protocol !== 'file:') {
+        return '';
+      }
+      if (loc.hostname && loc.hostname.endsWith('.github.io')) {
+        return 'http://129.121.170.187:5001';
+      }
+      return 'http://localhost:5001';
+    }
+
+    function getAdminToken() {
+      return sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    }
+
+    async function adminApiFetch(endpoint, options = {}) {
+      const token = getAdminToken();
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      };
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+
+      const res = await fetch(`${getAdminApiBase()}${endpoint}`, {
+        ...options,
+        headers
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+        showAdminLockScreen('Session expired. Kripya dobara unlock karein.');
+        throw new Error(data.error || 'Unauthorized');
+      }
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    }
+
+    function showAdminLockScreen(errorMsg = '') {
+      const overlay = document.getElementById('adminAuthOverlay');
+      const errEl = document.getElementById('adminLoginError');
+      if (overlay) overlay.classList.remove('hidden');
+      if (errEl) {
+        if (errorMsg) {
+          errEl.textContent = errorMsg;
+          errEl.classList.remove('hidden');
+        } else {
+          errEl.classList.add('hidden');
+        }
+      }
+      if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    function hideAdminLockScreen() {
+      const overlay = document.getElementById('adminAuthOverlay');
+      if (overlay) overlay.classList.add('hidden');
+    }
+
+    function toggleAdminPassVisibility() {
+      const inp = document.getElementById('adminLoginPassword');
+      const icon = document.getElementById('adminPassEyeIcon');
+      if (!inp) return;
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        if (icon) icon.setAttribute('data-lucide', 'eye-off');
+      } else {
+        inp.type = 'password';
+        if (icon) icon.setAttribute('data-lucide', 'eye');
+      }
+      if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    async function submitAdminLogin(e) {
+      e.preventDefault();
+      const passInput = document.getElementById('adminLoginPassword');
+      const btn = document.getElementById('btnAdminUnlock');
+      const errEl = document.getElementById('adminLoginError');
+      const password = passInput ? passInput.value : '';
+
+      if (!password) return;
+      if (btn) btn.disabled = true;
+      if (errEl) errEl.classList.add('hidden');
+
+      try {
+        const res = await fetch(`${getAdminApiBase()}/api/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success || !data.token) {
+          throw new Error(data.error || 'Galat Admin Password!');
+        }
+        sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+        if (passInput) passInput.value = '';
+        hideAdminLockScreen();
+        await refreshAllAdminData();
+        showAdminToast('🔓 Admin Portal Unlocked!');
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.message || 'Login failed.';
+          errEl.classList.remove('hidden');
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function logoutAdminSession() {
+      sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+      window._cachedAdminOrders = [];
+      window._cachedAdminUsers = [];
+      showAdminLockScreen();
+    }
+
+    async function refreshAllAdminData() {
+      await Promise.all([
+        loadAdminPaymentSettings(),
+        fetchAdminOrders(),
+        fetchAdminUsers()
+      ]);
+    }
+
+    async function verifyAndInitAdmin() {
+      const token = getAdminToken();
+      if (!token) {
+        showAdminLockScreen();
+        return;
+      }
+      try {
+        await adminApiFetch('/api/admin/verify');
+        hideAdminLockScreen();
+        await refreshAllAdminData();
+      } catch (e) {
+        showAdminLockScreen();
+      }
+    }
 
     // Payment Settings Functions
     function getPaymentSettings() {
@@ -701,6 +896,19 @@
       }
     }
 
+    async function loadAdminPaymentSettings() {
+      try {
+        const res = await fetch(`${getAdminApiBase()}/api/settings/payment`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.success && data.settings) {
+            localStorage.setItem(PAYMENT_SETTINGS_KEY, JSON.stringify(data.settings));
+          }
+        }
+      } catch (e) {}
+      initPaymentSettings();
+    }
+
     function initPaymentSettings() {
       const settings = getPaymentSettings();
       document.getElementById('adminUpiId').value = settings.upiId || '7878075218@yapl';
@@ -710,8 +918,11 @@
       customUploadedQrData = settings.qrImage || 'images/upi_qr.jpg';
       updateQrPreview();
 
-      document.getElementById('adminUpiId').addEventListener('input', updateQrPreview);
-      document.getElementById('adminPayeeName').addEventListener('input', updateQrPreview);
+      if (!window._paymentListenersBound) {
+        window._paymentListenersBound = true;
+        document.getElementById('adminUpiId').addEventListener('input', updateQrPreview);
+        document.getElementById('adminPayeeName').addEventListener('input', updateQrPreview);
+      }
     }
 
     function updateQrPreview() {
@@ -764,10 +975,10 @@
       showAdminToast('Switched to Dynamic UPI QR Code.');
     }
 
-    function savePaymentSettings() {
+    async function savePaymentSettings() {
       const upiId = document.getElementById('adminUpiId').value.trim();
       const payeeName = document.getElementById('adminPayeeName').value.trim();
-      const upiDiscount = Number(document.getElementById('adminUpiDiscount').value) || 20;
+      const upiDiscount = Number(document.getElementById('adminUpiDiscount').value) || 0;
       const instructions = document.getElementById('adminUpiInstructions').value.trim();
 
       if (!upiId) {
@@ -784,63 +995,55 @@
       };
 
       try {
+        await adminApiFetch('/api/admin/settings/payment', {
+          method: 'POST',
+          body: JSON.stringify(settings)
+        });
         localStorage.setItem(PAYMENT_SETTINGS_KEY, JSON.stringify(settings));
-        showAdminToast('Payment & UPI settings saved! Live on store checkout.');
+        showAdminToast('Payment & UPI settings saved to live database!');
       } catch (err) {
-        console.error('Storage error:', err);
-        showAdminToast('Settings saved successfully.');
+        showAdminToast('❌ Error saving settings: ' + err.message);
       }
     }
 
-    function resetPaymentSettings() {
+    async function resetPaymentSettings() {
       if (!confirm('Reset payment settings to default?')) return;
       customUploadedQrData = 'images/upi_qr.jpg';
-      localStorage.setItem(PAYMENT_SETTINGS_KEY, JSON.stringify(DEFAULT_PAYMENT_SETTINGS));
-      initPaymentSettings();
-      showAdminToast('Payment settings reset to default.');
-    }
-
-    // Orders Functions
-    function getOrders() {
       try {
-        const data = localStorage.getItem(STORAGE_KEY);
-        if (!data) return [];
-        let orders = JSON.parse(data);
-        if (Array.isArray(orders)) {
-          // Purge demo/test orders from production
-          const cleaned = orders.filter(o => {
-            if (!o) return false;
-            if (o.orderId === '#GTA-849201' || o.orderId === '#GTA-392817') return false;
-            if (o.trackingNumber === 'TRK-849201' || o.trackingNumber === 'TRK-392817') return false;
-            if (typeof o.transactionId === 'string' && o.transactionId.includes('DEMO')) return false;
-            if (o.customer && (o.customer.name === 'Rahul Sharma (VIP Member)' || o.customer.name === 'Rahul Sharma')) return false;
-            return true;
-          });
-          if (cleaned.length !== orders.length) {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
-          }
-          return cleaned;
-        }
-        return [];
-      } catch (e) {
-        console.error('Error reading orders:', e);
-        return [];
+        await adminApiFetch('/api/admin/settings/payment', {
+          method: 'POST',
+          body: JSON.stringify(DEFAULT_PAYMENT_SETTINGS)
+        });
+        localStorage.setItem(PAYMENT_SETTINGS_KEY, JSON.stringify(DEFAULT_PAYMENT_SETTINGS));
+        initPaymentSettings();
+        showAdminToast('Payment settings reset to default.');
+      } catch (err) {
+        showAdminToast('❌ Reset error: ' + err.message);
       }
     }
 
-    function syncOrderToFirestore(order) {
-      if (window.firebaseDb && order && order.orderId) {
-        try {
-          window.firebaseDb.collection('orders').doc(order.orderId).set({
-            ...order,
-            updatedAt: (window.firebase && window.firebase.firestore ? firebase.firestore.FieldValue.serverTimestamp() : new Date().toISOString())
-          }, { merge: true }).catch(err => console.warn('Firestore order sync notice:', err));
-        } catch(e) {}
+    // Orders Functions (Strictly backed by authenticated Admin API)
+    function getOrders() {
+      if (Array.isArray(window._cachedAdminOrders)) {
+        return window._cachedAdminOrders;
+      }
+      return [];
+    }
+
+    async function fetchAdminOrders() {
+      try {
+        const data = await adminApiFetch('/api/admin/orders');
+        if (data && data.success && Array.isArray(data.orders)) {
+          window._cachedAdminOrders = data.orders;
+          renderDashboard();
+        }
+      } catch (err) {
+        console.warn('Fetch admin orders error:', err.message);
       }
     }
 
     function saveOrders(orders) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+      window._cachedAdminOrders = orders;
       renderDashboard();
     }
 
@@ -860,19 +1063,10 @@
       document.getElementById('statPendingOrders').textContent = pendingCount;
       document.getElementById('statDeliveredOrders').textContent = deliveredCount;
 
-      const usersStr = localStorage.getItem('vicevault_registered_users');
-      const registeredUsers = usersStr ? JSON.parse(usersStr) : [];
       const statRegEl = document.getElementById('statRegisteredUsers');
-      if (statRegEl) statRegEl.textContent = registeredUsers.length;
+      if (statRegEl) statRegEl.textContent = window._cachedAdminUsers.length;
       const regBadge = document.getElementById('registeredUsersBadge');
-      if (regBadge) regBadge.textContent = `${registeredUsers.length} User${registeredUsers.length === 1 ? '' : 's'}`;
-
-      // Render local cache immediately, then fetch fresh users from backend
-      renderAdminUsersTable(registeredUsers);
-      if (!window._usersFetchedOnce) {
-        window._usersFetchedOnce = true;
-        fetchAdminUsers();
-      }
+      if (regBadge) regBadge.textContent = `${window._cachedAdminUsers.length} User${window._cachedAdminUsers.length === 1 ? '' : 's'}`;
 
 
       document.getElementById('countAll').textContent = totalCount;
@@ -996,13 +1190,13 @@
       renderDashboard();
     });
 
-    function updateOrderStatus(orderId, newStatus) {
+    async function updateOrderStatus(orderId, newStatus) {
       const orders = getOrders();
       const target = orders.find(o => o.orderId === orderId);
       if (target) {
         target.status = newStatus;
         const city = target.customer?.city || 'destination';
-        if (!target.trackingLocation || target.trackingLocation.includes('Order Received') || target.trackingLocation.includes('Store has') || target.trackingLocation.includes('In Transit') || target.trackingLocation.includes('Out for') || target.trackingLocation.includes('Package safely')) {
+        if (!target.trackingLocation || target.trackingLocation.includes('Order Confirmed in ViceVault') || target.trackingLocation.includes('Order Received') || target.trackingLocation.includes('Store has') || target.trackingLocation.includes('In Transit') || target.trackingLocation.includes('Out for') || target.trackingLocation.includes('Package safely') || target.trackingLocation.includes('Delivered successfully')) {
           if (newStatus === 'Confirmed') {
             target.trackingLocation = `Order Confirmed by store! Packed and prepared for courier pickup.`;
           } else if (newStatus === 'Shipped') {
@@ -1015,27 +1209,40 @@
             target.trackingLocation = `Order cancelled. Refund initiated if prepaid.`;
           }
         }
-        saveOrders(orders);
-        syncOrderToFirestore(target);
-        showAdminToast(`Order ${orderId} status: ${newStatus}`);
+        try {
+          await adminApiFetch('/api/admin/orders/' + encodeURIComponent(orderId), {
+            method: 'PUT',
+            body: JSON.stringify({ status: newStatus, trackingLocation: target.trackingLocation })
+          });
+          saveOrders(orders);
+          showAdminToast(`Order ${orderId} status: ${newStatus}`);
+        } catch (err) {
+          showAdminToast('❌ Update failed: ' + err.message);
+        }
       }
     }
 
-    function deleteOrder(orderId) {
+    async function deleteOrder(orderId) {
       if (!confirm(`Are you sure you want to delete order ${orderId}?`)) return;
-      const orders = getOrders();
-      const updated = orders.filter(o => o.orderId !== orderId);
-      saveOrders(updated);
-      if (window.firebaseDb) {
-        try { window.firebaseDb.collection('orders').doc(orderId).delete().catch(() => {}); } catch(e) {}
+      try {
+        await adminApiFetch('/api/admin/orders/' + encodeURIComponent(orderId), { method: 'DELETE' });
+        const orders = getOrders().filter(o => o.orderId !== orderId);
+        saveOrders(orders);
+        showAdminToast(`Order ${orderId} deleted`);
+      } catch (err) {
+        showAdminToast('❌ Delete failed: ' + err.message);
       }
-      showAdminToast(`Order ${orderId} deleted`);
     }
 
-    function clearAllOrders() {
-      if (!confirm('Are you sure you want to delete ALL orders? This cannot be undone.')) return;
-      saveOrders([]);
-      showAdminToast('All orders cleared');
+    async function clearAllOrders() {
+      if (!confirm('Are you sure you want to delete ALL orders from live Firestore? This cannot be undone.')) return;
+      try {
+        await adminApiFetch('/api/admin/orders', { method: 'DELETE' });
+        saveOrders([]);
+        showAdminToast('All orders cleared');
+      } catch (err) {
+        showAdminToast('❌ Clear failed: ' + err.message);
+      }
     }
 
     function viewOrderDetail(orderId) {
@@ -1149,7 +1356,7 @@
       modal.classList.add('opacity-100', 'pointer-events-auto', 'visible');
     }
 
-    function saveAdminOrderTracking(orderId) {
+    async function saveAdminOrderTracking(orderId) {
       const orders = getOrders();
       const target = orders.find(o => o.orderId === orderId);
       if (!target) return;
@@ -1159,15 +1366,21 @@
       const trackingNumber = document.getElementById(`editTrackingNumber_${orderId}`)?.value.trim() || ('TRK-' + (orderId.replace(/[^0-9]/g, '') || '948201'));
       const trackingLocation = document.getElementById(`editTrackingLocation_${orderId}`)?.value.trim() || '';
 
-      target.status = newStatus;
-      target.courier = courier;
-      target.trackingNumber = trackingNumber;
-      target.trackingLocation = trackingLocation;
-
-      saveOrders(orders);
-      syncOrderToFirestore(target);
-      showAdminToast(`Order ${orderId} tracking saved! Status: ${newStatus}`);
-      viewOrderDetail(orderId);
+      try {
+        await adminApiFetch('/api/admin/orders/' + encodeURIComponent(orderId), {
+          method: 'PUT',
+          body: JSON.stringify({ status: newStatus, courier, trackingNumber, trackingLocation })
+        });
+        target.status = newStatus;
+        target.courier = courier;
+        target.trackingNumber = trackingNumber;
+        target.trackingLocation = trackingLocation;
+        saveOrders(orders);
+        showAdminToast(`Order ${orderId} tracking saved! Status: ${newStatus}`);
+        viewOrderDetail(orderId);
+      } catch (err) {
+        showAdminToast('❌ Tracking update failed: ' + err.message);
+      }
     }
 
     function closeDetailModal() {
@@ -1191,107 +1404,15 @@
     }
 
     async function fetchAdminUsers() {
-      // 1. Direct Cloud Firestore query
-      if (window.firebaseDb) {
-        try {
-          const snap = await window.firebaseDb.collection('users').get();
-          const firestoreUsers = [];
-          snap.forEach(doc => {
-            const data = doc.data() || {};
-            firestoreUsers.push({ id: doc.id, uid: doc.id, ...data });
-          });
-
-          if (firestoreUsers.length > 0) {
-            const localUsersStr = localStorage.getItem('vicevault_registered_users');
-            const localUsers = localUsersStr ? JSON.parse(localUsersStr) : [];
-            const mergedMap = new Map();
-            firestoreUsers.forEach(u => {
-              if (u.email) mergedMap.set(u.email.toLowerCase(), u);
-            });
-            localUsers.forEach(u => {
-              if (u.email) {
-                const existing = mergedMap.get(u.email.toLowerCase()) || {};
-                mergedMap.set(u.email.toLowerCase(), { ...existing, ...u });
-              }
-            });
-
-            window._cachedAdminUsers = Array.from(mergedMap.values());
-            localStorage.setItem('vicevault_registered_users', JSON.stringify(window._cachedAdminUsers));
-            updateUserCountsAndRender();
-            return;
-          }
-        } catch (fsErr) {
-          console.warn('Firestore users direct fetch notice:', fsErr);
-        }
-      }
-
-      // 2. Optional local backend fetch if running locally or on VPS port 5001
-      if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.port === '5001') {
-        try {
-          const apiEndpoint = (window.__AUTH_API_BASE__ || (window.location.port === '5001' ? '' : 'http://localhost:5001')) + '/api/admin/users';
-          const res = await fetch(apiEndpoint);
-          if (res.ok) {
-            const data = await res.json();
-            if (data && data.success && Array.isArray(data.users)) {
-              const localUsersStr = localStorage.getItem('vicevault_registered_users');
-              const localUsers = localUsersStr ? JSON.parse(localUsersStr) : [];
-              const mergedMap = new Map();
-              data.users.forEach(u => {
-                if (u.email) mergedMap.set(u.email.toLowerCase(), u);
-              });
-              localUsers.forEach(u => {
-                if (u.email) {
-                  const existing = mergedMap.get(u.email.toLowerCase()) || {};
-                  mergedMap.set(u.email.toLowerCase(), { ...existing, ...u });
-                }
-              });
-
-              window._cachedAdminUsers = Array.from(mergedMap.values());
-              localStorage.setItem('vicevault_registered_users', JSON.stringify(window._cachedAdminUsers));
-              updateUserCountsAndRender();
-              return;
-            }
-          }
-        } catch (e) {
-          console.debug('Backend /api/admin/users notice:', e);
-        }
-      }
-
-      // 3. Fallback local storage
-      const localUsersStr = localStorage.getItem('vicevault_registered_users');
-      window._cachedAdminUsers = localUsersStr ? JSON.parse(localUsersStr) : [];
-      updateUserCountsAndRender();
-    }
-
-    // Attach Realtime Firestore Listener for Users
-    if (window.isFirebaseConfigured && window.isFirebaseConfigured() && window.firebaseDb && !window._adminUsersListenerAttached) {
-      window._adminUsersListenerAttached = true;
       try {
-        window.firebaseDb.collection('users').onSnapshot(snap => {
-          const liveUsers = [];
-          snap.forEach(doc => {
-            const data = doc.data() || {};
-            liveUsers.push({ id: doc.id, uid: doc.id, ...data });
-          });
-          if (liveUsers.length > 0) {
-            const localUsersStr = localStorage.getItem('vicevault_registered_users');
-            const localUsers = localUsersStr ? JSON.parse(localUsersStr) : [];
-            const mergedMap = new Map();
-            liveUsers.forEach(u => {
-              if (u.email) mergedMap.set(u.email.toLowerCase(), u);
-            });
-            localUsers.forEach(u => {
-              if (u.email) {
-                const existing = mergedMap.get(u.email.toLowerCase()) || {};
-                mergedMap.set(u.email.toLowerCase(), { ...existing, ...u });
-              }
-            });
-            window._cachedAdminUsers = Array.from(mergedMap.values());
-            localStorage.setItem('vicevault_registered_users', JSON.stringify(window._cachedAdminUsers));
-            updateUserCountsAndRender();
-          }
-        }, err => console.warn('Firestore users realtime sync notice:', err));
-      } catch (e) {}
+        const data = await adminApiFetch('/api/admin/users');
+        if (data && data.success && Array.isArray(data.users)) {
+          window._cachedAdminUsers = data.users;
+          updateUserCountsAndRender();
+        }
+      } catch (e) {
+        console.warn('Backend /api/admin/users notice:', e.message);
+      }
     }
 
     function filterAdminUsers() {
@@ -1479,34 +1600,9 @@
       }, 2500);
     }
 
-    window.addEventListener('storage', (e) => {
-      if (e.key === STORAGE_KEY) {
-        renderDashboard();
-        showAdminToast('New order arrived from store!');
-      } else if (e.key === PAYMENT_SETTINGS_KEY) {
-        initPaymentSettings();
-      }
-    });
-
-    // Firestore Live Realtime Sync for Admin Dashboard
-    if (window.isFirebaseConfigured && window.isFirebaseConfigured() && window.firebaseDb) {
-      try {
-        window.firebaseDb.collection('orders').onSnapshot(snapshot => {
-          const firestoreOrders = [];
-          snapshot.forEach(doc => {
-            const data = doc.data();
-            firestoreOrders.push({ id: doc.id, ...data });
-          });
-          if (firestoreOrders.length > 0) {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(firestoreOrders));
-            renderDashboard();
-          }
-        }, err => console.warn('Firestore orders sync notice:', err));
-      } catch (e) {}
-    }
-
+    try { localStorage.removeItem('vicevault_registered_users'); } catch (e) {}
     initPaymentSettings();
-    renderDashboard();
+    verifyAndInitAdmin();
   </script>
 </body>
 </html>

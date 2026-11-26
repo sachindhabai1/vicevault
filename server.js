@@ -42,9 +42,15 @@ const app = express();
 // -------------------------------------------------------------
 // 1. Environment & Lockout Constants Configuration
 // -------------------------------------------------------------
-const PORT = process.env.PORT || 3000;
-const OTP_SECRET = process.env.OTP_SECRET || 'vicevault_secure_hmac_secret_key_default_2026';
-const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || process.env.FIREBASE_API_KEY || 'AIzaSyA0bGA0W28MGU_tv23uVrOjP9vuxrIvhVI';
+const PORT = process.env.PORT || 5001;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const OTP_SECRET = process.env.OTP_SECRET || crypto.randomBytes(32).toString('hex');
+if (!process.env.OTP_SECRET) {
+  console.warn('⚠️ [Security Notice] OTP_SECRET not set in environment; generated ephemeral runtime secret.');
+}
+const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || process.env.FIREBASE_API_KEY || '';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const ADMIN_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const REQUIRE_OTP_ON_EVERY_LOGIN = process.env.REQUIRE_OTP_ON_EVERY_LOGIN === 'true';
 
 // 12-Hour Lockout Constants (12 hours = 43,200 seconds = 43,200,000 milliseconds)
@@ -52,10 +58,11 @@ const LOCKOUT_DURATION_MS = 12 * 60 * 60 * 1000;
 const LOCKOUT_DURATION_SECONDS = 12 * 60 * 60;
 
 // -------------------------------------------------------------
-// 2. Firebase Admin SDK Initialization (Resilient Loader)
+// 2. Firebase Admin SDK Initialization
 // -------------------------------------------------------------
 const { getServiceAccount } = require('./firebase-credentials.js');
 const serviceAccount = getServiceAccount();
+const FIREBASE_PROJECT_ID = (serviceAccount && serviceAccount.project_id) || process.env.FIREBASE_PROJECT_ID || 'webcode-5ecca';
 
 let db = null;
 let auth = null;
@@ -65,35 +72,27 @@ if (serviceAccount && serviceAccount.private_key) {
     if (!admin.apps.length) {
       admin.initializeApp({
         credential: admin.credential.cert(serviceAccount),
-        projectId: process.env.FIREBASE_PROJECT_ID || serviceAccount.project_id || 'webcode-5ecca'
+        projectId: FIREBASE_PROJECT_ID
       });
     }
-    console.log('⚡ [Firebase Admin] Initialized successfully for project:', serviceAccount.project_id || 'webcode-5ecca');
+    console.log('⚡ [Firebase Admin] Initialized successfully for project:', FIREBASE_PROJECT_ID);
   } catch (initErr) {
-    console.warn('⚠️ [Firebase Admin Cert Init Notice]:', initErr.message);
+    console.error('❌ [Firebase Admin Cert Init Error]:', initErr.message);
   }
 } else {
-  console.warn('⚠️ [Firebase Admin] service-account.json not found on disk. Initializing with Project ID fallback.');
+  console.error('❌ [Firebase Admin] Valid service-account.json credentials not found! Configure FIREBASE_SERVICE_ACCOUNT_PATH or FIREBASE_SERVICE_ACCOUNT.');
+}
+
+if (admin.apps.length > 0) {
   try {
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        projectId: process.env.FIREBASE_PROJECT_ID || 'webcode-5ecca'
-      });
-    }
-    console.log('⚡ [Firebase Admin] Initialized with default Project ID: webcode-5ecca');
-  } catch (initErr2) {
-    console.warn('⚠️ [Firebase Admin Project ID Init Notice]:', initErr2.message);
+    db = admin.firestore();
+    auth = admin.auth();
+  } catch (sdkErr) {
+    console.error('❌ [Firebase Firestore/Auth Init Error]:', sdkErr.message);
   }
 }
 
-try {
-  db = admin.firestore();
-  auth = admin.auth();
-} catch (sdkErr) {
-  console.warn('⚠️ [Firebase Firestore/Auth Notice]:', sdkErr.message);
-}
-
-// In-Memory Resilient Fallback Store (Ensures OTP and Auth work even if Cloud Firestore has network delays)
+// In-Memory Cache Store (Resilient mirror for Firestore state during active runtime)
 const memoryStore = {
   otps: new Map(),
   loginAttempts: new Map(),
@@ -103,21 +102,32 @@ const memoryStore = {
 };
 
 // -------------------------------------------------------------
-// 3. Nodemailer Configuration (Gmail SMTP)
+// 3. Nodemailer Configuration (Gmail SMTP — Environment Only)
 // -------------------------------------------------------------
 let mailTransporter = null;
 
-function getMailTransporter() {
-  const user = (process.env.EMAIL_USER && !process.env.EMAIL_USER.includes('your_verified_gmail') && !process.env.EMAIL_USER.includes('your_email'))
-    ? process.env.EMAIL_USER
-    : (process.env.GMAIL_USER || 'sachindhabai1700@gmail.com');
+function isPlaceholderValue(val) {
+  if (!val) return true;
+  const lower = String(val).trim().toLowerCase();
+  return !lower || lower.includes('your_verified_gmail') || lower.includes('your_email') || lower.includes('your_16_char');
+}
 
-  const rawPass = (process.env.EMAIL_APP_PASSWORD && !process.env.EMAIL_APP_PASSWORD.includes('your_16_character') && !process.env.EMAIL_APP_PASSWORD.includes('your_16_char'))
+function getSmtpUser() {
+  if (!isPlaceholderValue(process.env.EMAIL_USER)) return process.env.EMAIL_USER.trim();
+  if (!isPlaceholderValue(process.env.GMAIL_USER)) return process.env.GMAIL_USER.trim();
+  return '';
+}
+
+function getSmtpPass() {
+  const raw = !isPlaceholderValue(process.env.EMAIL_APP_PASSWORD)
     ? process.env.EMAIL_APP_PASSWORD
-    : (process.env.GMAIL_APP_PASSWORD || 'mxkh jetc zjiy lzsv');
+    : (!isPlaceholderValue(process.env.GMAIL_APP_PASSWORD) ? process.env.GMAIL_APP_PASSWORD : '');
+  return String(raw).replace(/\s+/g, '');
+}
 
-  // Strip any spaces from EMAIL_APP_PASSWORD
-  const pass = String(rawPass).replace(/\s+/g, '');
+function getMailTransporter() {
+  const user = getSmtpUser();
+  const pass = getSmtpPass();
 
   if (!user || !pass) {
     return null;
@@ -133,37 +143,49 @@ function getMailTransporter() {
 }
 
 // -------------------------------------------------------------
-// 4. Middleware & CORS Configuration
+// 4. Security Headers, Middleware & Strict CORS Allowlist
 // -------------------------------------------------------------
-const allowedOriginConfig = process.env.ALLOWED_ORIGIN || process.env.ALLOWED_ORIGINS || '';
-const allowedOrigins = allowedOriginConfig
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+const allowedOriginConfig = process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN || '';
+const configuredOrigins = allowedOriginConfig
   .split(',')
-  .map(o => o.trim())
+  .map(o => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-if (allowedOrigins.length === 0) {
-  allowedOrigins.push(
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'http://localhost:5001',
-    'http://127.0.0.1:5001',
-    'https://sachindhabai1.github.io'
-  );
-}
+const defaultAllowedOrigins = [
+  'http://129.121.170.187:5001',
+  'http://129.121.170.187',
+  'http://localhost:5001',
+  'http://127.0.0.1:5001',
+  'https://sachindhabai1.github.io'
+];
+
+const allowedOrigins = Array.from(new Set([...configuredOrigins, ...defaultAllowedOrigins]));
 
 app.use(cors({
   origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps, curl, or same-origin)
+    // Allow same-origin / server-to-server requests with no Origin header
     if (!origin) return callback(null, true);
-    // Allow any origin for maximum accessibility across VPS IP, custom domains, and GitHub Pages
-    return callback(null, true);
+    const cleanOrigin = origin.trim().replace(/\/+$/, '');
+    if (allowedOrigins.includes(cleanOrigin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
   },
   credentials: true
 }));
 
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-app.set('trust proxy', 1);
 
 // -------------------------------------------------------------
 // 5. Rate Limiters (express-rate-limit)
@@ -356,10 +378,7 @@ async function checkEmailRateLimit(email) {
     memoryStore.rateLimits.set(normEmail, update);
     if (db) {
       try {
-        await db.collection('otpRateLimits').doc(normEmail).update({
-          count: admin.firestore.FieldValue.increment(1),
-          lastSent: now
-        });
+        await db.collection('otpRateLimits').doc(normEmail).set(update, { merge: true });
       } catch (e) {}
     }
   } else {
@@ -373,6 +392,116 @@ async function checkEmailRateLimit(email) {
   }
 
   return { allowed: true };
+}
+
+function hashSha256Hex(val) {
+  return crypto.createHash('sha256').update(String(val)).digest('hex');
+}
+
+function createAdminToken() {
+  const payload = {
+    role: 'admin',
+    iat: Date.now(),
+    exp: Date.now() + ADMIN_TOKEN_TTL_MS
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigHex = crypto.createHmac('sha256', OTP_SECRET).update(payloadB64).digest('hex');
+  return `${payloadB64}.${sigHex}`;
+}
+
+function verifyAdminToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigHex] = parts;
+  const expectedSigHex = crypto.createHmac('sha256', OTP_SECRET).update(payloadB64).digest('hex');
+  if (!timingSafeCompare(sigHex, expectedSigHex)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!payload || payload.role !== 'admin' || !payload.exp || Date.now() > Number(payload.exp)) {
+      return null;
+    }
+    return payload;
+  } catch (e) {
+    return null;
+  }
+}
+
+function requireAdminAuth(req, res, next) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const session = verifyAdminToken(token);
+  if (!session) {
+    return res.status(401).json({ success: false, error: 'Unauthorized: Valid admin session required.' });
+  }
+  req.adminSession = session;
+  return next();
+}
+
+const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: 'Too many admin login attempts. Please wait 15 minutes.'
+  }
+});
+
+async function getNormalizedUserProfile(uid, authUser = null, fallbackData = {}) {
+  let docData = { ...fallbackData };
+  if (uid && memoryStore.users.has(uid)) {
+    docData = { ...docData, ...memoryStore.users.get(uid) };
+  }
+  if (uid && db) {
+    try {
+      const snap = await db.collection('users').doc(uid).get();
+      if (snap.exists) {
+        docData = { ...docData, ...(snap.data() || {}) };
+      }
+    } catch (e) {}
+  }
+
+  let joinedDate = docData.joinedDate || '';
+  if (!joinedDate && docData.createdAt && typeof docData.createdAt.toDate === 'function') {
+    joinedDate = docData.createdAt.toDate().toLocaleDateString('en-IN', { dateStyle: 'medium' });
+  } else if (!joinedDate && typeof docData.createdAt === 'string') {
+    const parsedDate = new Date(docData.createdAt);
+    if (!isNaN(parsedDate.getTime())) {
+      joinedDate = parsedDate.toLocaleDateString('en-IN', { dateStyle: 'medium' });
+    }
+  }
+  if (!joinedDate) {
+    joinedDate = new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' });
+  }
+
+  const resolvedName = docData.name || docData.username || (authUser && authUser.displayName) || 'VIP Member';
+  const street = docData.street || docData.address || '';
+
+  return {
+    id: uid,
+    uid: uid,
+    name: resolvedName,
+    username: docData.username || resolvedName,
+    email: docData.email || (authUser && authUser.email) || '',
+    phone: docData.phone || '',
+    whatsapp: docData.whatsapp || docData.phone || '',
+    mobileWhatsAppSame: docData.mobileWhatsAppSame !== false,
+    street: street,
+    address: street,
+    landmark: docData.landmark || '',
+    city: docData.city || '',
+    state: docData.state || '',
+    pincode: docData.pincode || '',
+    altPhone: docData.altPhone || '',
+    addressCompleted: Boolean(docData.addressCompleted || (street && docData.pincode)),
+    emailVerified: Boolean((authUser && authUser.emailVerified) || docData.emailVerified),
+    phoneVerified: Boolean(docData.phoneVerified),
+    isVvip: Boolean(docData.isVvip),
+    role: docData.role || 'customer',
+    joinedDate: joinedDate
+  };
 }
 
 /**
@@ -424,11 +553,23 @@ async function sendOtpInternal(email, uid) {
     }
   }
 
-  // 5. Send Email via Nodemailer (Gmail SMTP)
+  // 5. Send Email via Nodemailer (Gmail SMTP — strictly fail-closed)
   const transporter = getMailTransporter();
-  const senderEmail = (process.env.EMAIL_USER && !process.env.EMAIL_USER.includes('your_verified_gmail') && !process.env.EMAIL_USER.includes('your_email'))
-    ? process.env.EMAIL_USER
-    : (process.env.GMAIL_USER || 'sachindhabai1700@gmail.com');
+  const senderEmail = getSmtpUser();
+
+  if (!transporter || !senderEmail) {
+    if (db) {
+      try { await db.collection('otp').doc(normEmail).delete(); } catch (e) {}
+    }
+    memoryStore.otps.delete(normEmail);
+    memoryStore.rateLimits.delete(normEmail);
+    return {
+      allowed: false,
+      success: false,
+      smtpError: true,
+      error: 'Email service abhi configure nahi hai. Kripya support se sampark karein.'
+    };
+  }
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -485,27 +626,28 @@ async function sendOtpInternal(email, uid) {
     </html>
   `;
 
-  if (transporter) {
-    try {
-      await transporter.sendMail({
-        from: `"VICEVAULT Store" <${senderEmail}>`,
-        to: normEmail,
-        subject: `Your VICEVAULT Verification Code: ${plainOtp}`,
-        text: `Your verification code is ${plainOtp}. It expires in exactly 15 minutes and must not be shared. 5 wrong attempts will lock account for 12 hours.`,
-        html: htmlContent
-      });
-      console.log(`✉️ [Email Sent] OTP successfully delivered to ${normEmail}`);
-    } catch (mailErr) {
-      console.error(`❌ [Nodemailer Error] Failed to send email to ${normEmail}:`, mailErr.message);
-      console.log(`🔑 [DEV OTP FALLBACK for ${normEmail}]: ${plainOtp}`);
+  try {
+    await transporter.sendMail({
+      from: `"VICEVAULT Store" <${senderEmail}>`,
+      to: normEmail,
+      subject: `Your VICEVAULT Verification Code: ${plainOtp}`,
+      text: `Your verification code is ${plainOtp}. It expires in exactly 15 minutes and must not be shared. 5 wrong attempts will lock account for 12 hours.`,
+      html: htmlContent
+    });
+    console.log(`✉️ [Email Sent] OTP successfully delivered to ${normEmail}`);
+  } catch (mailErr) {
+    console.error(`❌ [Nodemailer Error] Failed to send email to ${normEmail}:`, mailErr.message);
+    if (db) {
+      try { await db.collection('otp').doc(normEmail).delete(); } catch (e) {}
     }
-  } else {
-    console.log(`\n======================================================`);
-    console.log(`✉️ [GMAIL SMTP NOT CONFIGURED IN .env - DEV FALLBACK]`);
-    console.log(`To: ${normEmail}`);
-    console.log(`OTP Code: ${plainOtp} (Valid for exactly 15 minutes)`);
-    console.log(`Set EMAIL_USER & EMAIL_APP_PASSWORD in .env for live email.`);
-    console.log(`======================================================\n`);
+    memoryStore.otps.delete(normEmail);
+    memoryStore.rateLimits.delete(normEmail);
+    return {
+      allowed: false,
+      success: false,
+      smtpError: true,
+      error: 'Verification email bhejne mein takleef aayi. Kripya email address check karein ya thodi der baad try karein.'
+    };
   }
 
   return {
@@ -526,9 +668,12 @@ async function sendOtpInternal(email, uid) {
  */
 app.get('/api/health', (req, res) => {
   res.json({
-    status: 'ok',
-    project: serviceAccount.project_id,
+    status: auth && db ? 'ok' : 'degraded',
+    environment: IS_PRODUCTION ? 'production' : (process.env.NODE_ENV || 'development'),
+    project: FIREBASE_PROJECT_ID,
+    firebaseReady: Boolean(auth && db),
     smtpConfigured: Boolean(getMailTransporter()),
+    adminConfigured: Boolean(ADMIN_PASSWORD),
     requireOtpOnEveryLogin: REQUIRE_OTP_ON_EVERY_LOGIN,
     lockoutDurationHours: 12,
     timestamp: new Date().toISOString()
@@ -566,6 +711,10 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
       });
     }
 
+    if (!auth || !db) {
+      return res.status(503).json({ success: false, error: 'Authentication database ready nahi hai. Kripya kuch der baad try karein.' });
+    }
+
     let userRecord = null;
     try {
       userRecord = await auth.getUserByEmail(normEmail);
@@ -584,7 +733,12 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
       } else {
         const otpResult = await sendOtpInternal(normEmail, userRecord.uid);
         if (!otpResult.allowed) {
-          return res.status(otpResult.locked ? 429 : 429).json({ success: false, error: otpResult.error, locked: otpResult.locked });
+          return res.status(otpResult.smtpError ? 503 : 429).json({
+            success: false,
+            error: otpResult.error,
+            locked: otpResult.locked,
+            remainingWaitSeconds: otpResult.remainingWaitSeconds
+          });
         }
         return res.json({
           success: true,
@@ -617,72 +771,65 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
     }
 
     let newUser = null;
-    if (auth) {
-      try {
-        newUser = await auth.createUser({
-          email: normEmail,
-          password: password,
-          displayName: name.trim(),
-          emailVerified: isPreVerified ? true : false
-        });
-      } catch (authErr) {
-        if (authErr.code === 'auth/email-already-exists') {
-          return res.status(400).json({ success: false, error: 'Yeh email pehle se registered hai. Kripya Sign In karein.' });
-        }
-        console.warn('Firebase Auth createUser fallback notice:', authErr.message);
+    try {
+      newUser = await auth.createUser({
+        email: normEmail,
+        password: password,
+        displayName: name.trim(),
+        emailVerified: isPreVerified ? true : false
+      });
+    } catch (authErr) {
+      if (authErr.code === 'auth/email-already-exists') {
+        return res.status(400).json({ success: false, error: 'Yeh email pehle se registered hai. Kripya Sign In karein.' });
       }
-    }
-
-    if (!newUser) {
-      const genUid = 'usr_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
-      newUser = { uid: genUid, email: normEmail, displayName: name.trim(), emailVerified: isPreVerified };
+      throw authErr;
     }
 
     const userDocData = {
       uid: newUser.uid,
       name: name.trim(),
+      username: name.trim(),
       email: normEmail,
       phone: cleanPhone ? `+91${cleanPhone}` : '',
-      whatsapp: cleanPhone ? `+91${cleanPhone}` : '', // Mobile number automatically becomes WhatsApp number
+      whatsapp: cleanPhone ? `+91${cleanPhone}` : '',
       mobileWhatsAppSame: true,
       emailVerified: isPreVerified ? true : false,
-      phoneVerified: true,
+      phoneVerified: Boolean(cleanPhone),
+      isVvip: false,
       role: 'customer',
-      createdAt: (admin.firestore ? admin.firestore.FieldValue.serverTimestamp() : new Date().toISOString()),
-      updatedAt: (admin.firestore ? admin.firestore.FieldValue.serverTimestamp() : new Date().toISOString())
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
     if (isPreVerified) {
-      userDocData.verifiedAt = (admin.firestore ? admin.firestore.FieldValue.serverTimestamp() : new Date().toISOString());
+      userDocData.verifiedAt = admin.firestore.FieldValue.serverTimestamp();
     }
 
-    if (db) {
-      try {
-        await db.collection('users').doc(newUser.uid).set(userDocData, { merge: true });
-      } catch (e) {}
-    }
+    await db.collection('users').doc(newUser.uid).set(userDocData, { merge: true });
     memoryStore.users.set(newUser.uid, userDocData);
 
-    // If pre-verified, immediately return Custom Token so user logs in without needing OTP again
+    // If pre-verified, immediately return Custom Token & full user profile
     if (isPreVerified) {
-      let customToken = null;
-      if (auth) {
-        try {
-          customToken = await auth.createCustomToken(newUser.uid);
-        } catch (e) {}
-      }
+      const customToken = await auth.createCustomToken(newUser.uid);
+      const normalizedUser = await getNormalizedUserProfile(newUser.uid, newUser, userDocData);
       return res.json({
         success: true,
         verified: true,
         customToken: customToken,
         uid: newUser.uid,
         email: normEmail,
+        user: normalizedUser,
         message: 'Account successfully create aur email verify ho gaya!'
       });
     }
 
     const otpResult = await sendOtpInternal(normEmail, newUser.uid);
     if (!otpResult.allowed) {
-      return res.status(429).json({ success: false, error: otpResult.error, locked: otpResult.locked });
+      return res.status(otpResult.smtpError ? 503 : 429).json({
+        success: false,
+        error: otpResult.error,
+        locked: otpResult.locked,
+        remainingWaitSeconds: otpResult.remainingWaitSeconds
+      });
     }
 
     return res.json({
@@ -726,17 +873,20 @@ app.post(['/api/auth/send-otp', '/api/auth/resend-otp'], otpLimiter, async (req,
     }
 
     let uid = null;
-    try {
-      const userRecord = await auth.getUserByEmail(normEmail);
-      uid = userRecord.uid;
-    } catch (e) {}
+    if (auth) {
+      try {
+        const userRecord = await auth.getUserByEmail(normEmail);
+        uid = userRecord.uid;
+      } catch (e) {}
+    }
 
     const result = await sendOtpInternal(normEmail, uid);
     if (!result.allowed) {
-      return res.status(429).json({
+      return res.status(result.smtpError ? 503 : 429).json({
         success: false,
         error: result.error,
         locked: result.locked,
+        remainingWaitSeconds: result.remainingWaitSeconds,
         cooldown: result.cooldown,
         waitSeconds: result.waitSeconds
       });
@@ -940,20 +1090,27 @@ app.post('/api/auth/verify-otp', otpLimiter, async (req, res) => {
       } catch (e) {}
     }
 
-    // 5. Return Firebase Custom Token for client sign-in
+    // 5. Return Firebase Custom Token & Full Normalized User Profile for client sign-in
     let customToken = null;
+    let authUser = null;
     if (uid && auth) {
       try {
+        authUser = await auth.getUser(uid);
         customToken = await auth.createCustomToken(uid);
       } catch (e) {}
     }
+
+    const normalizedUser = uid
+      ? await getNormalizedUserProfile(uid, authUser, { email: normEmail, emailVerified: true })
+      : null;
 
     return res.json({
       success: true,
       message: 'Email successfully verify ho gaya! Account fully unlocked.',
       customToken: customToken,
       uid: uid,
-      email: normEmail
+      email: normEmail,
+      user: normalizedUser
     });
 
   } catch (error) {
@@ -979,9 +1136,13 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Email aur password dono zaroori hain.' });
     }
 
+    if (!auth || !FIREBASE_WEB_API_KEY) {
+      return res.status(503).json({ success: false, error: 'Authentication service ready nahi hai.' });
+    }
+
     const normEmail = normalizeEmail(email);
     const now = Date.now();
-    const attemptsRef = db.collection('loginAttempts').doc(normEmail);
+    const attemptsRef = db ? db.collection('loginAttempts').doc(normEmail) : null;
 
     // 1. Check 12-hour account lockout
     const lockStatus = await getAccountLockStatus(normEmail);
@@ -1012,25 +1173,31 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       return res.status(502).json({ success: false, error: 'Authentication service se connect nahi ho saka.' });
     }
 
-    const restData = await restResponse.json();
-
     if (!restResponse.ok) {
-      // Failed login -> Track failed attempt
-      const snapAgain = await attemptsRef.get();
-      const cur = snapAgain.exists ? (Number(snapAgain.data().attempts) || 0) : 0;
+      // Failed login -> Track failed attempt across Firestore & memoryStore
+      let cur = Number((memoryStore.loginAttempts.get(normEmail) || {}).attempts) || 0;
+      if (attemptsRef) {
+        try {
+          const snapAgain = await attemptsRef.get();
+          if (snapAgain.exists) cur = Math.max(cur, Number(snapAgain.data().attempts) || 0);
+        } catch (e) {}
+      }
       const newAttempts = cur + 1;
       const remaining = Math.max(0, 5 - newAttempts);
 
       if (newAttempts >= 5) {
-        // 5 FAILED PASSWORD ATTEMPTS -> LOCK ACCOUNT FOR 12 HOURS!
         const lockUntil = now + LOCKOUT_DURATION_MS;
-        await attemptsRef.set({
+        const lockRecord = {
           attempts: newAttempts,
           lockUntil: lockUntil,
           lastFailedAt: now,
           email: normEmail,
           lockReason: 'password_failed'
-        });
+        };
+        memoryStore.loginAttempts.set(normEmail, lockRecord);
+        if (attemptsRef) {
+          try { await attemptsRef.set(lockRecord); } catch (e) {}
+        }
         return res.status(429).json({
           success: false,
           locked: true,
@@ -1038,11 +1205,15 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
           error: '5 galat login attempts poore ho gaye. Account ko 12 ghante ke liye lock kar diya gaya hai. Ab yeh 12 ghante baad update hoga.'
         });
       } else {
-        await attemptsRef.set({
+        const attemptRecord = {
           attempts: newAttempts,
           lastFailedAt: now,
           email: normEmail
-        }, { merge: true });
+        };
+        memoryStore.loginAttempts.set(normEmail, attemptRecord);
+        if (attemptsRef) {
+          try { await attemptsRef.set(attemptRecord, { merge: true }); } catch (e) {}
+        }
 
         return res.status(401).json({
           success: false,
@@ -1052,14 +1223,27 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       }
     }
 
+    const restData = await restResponse.json();
+
     // --- CREDENTIALS CORRECT ---
-    await attemptsRef.delete();
+    if (attemptsRef) {
+      try { await attemptsRef.delete(); } catch (e) {}
+    }
+    memoryStore.loginAttempts.delete(normEmail);
 
     const userRecord = await auth.getUser(restData.localId);
 
     // If email is unverified: block login and send fresh OTP
     if (!userRecord.emailVerified) {
       const otpResult = await sendOtpInternal(normEmail, userRecord.uid);
+      if (!otpResult.allowed) {
+        return res.status(otpResult.smtpError ? 503 : 429).json({
+          success: false,
+          locked: otpResult.locked,
+          remainingWaitSeconds: otpResult.remainingWaitSeconds,
+          error: otpResult.error
+        });
+      }
       return res.status(403).json({
         success: false,
         unverified: true,
@@ -1074,6 +1258,14 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     // If REQUIRE_OTP_ON_EVERY_LOGIN is true, ALWAYS send OTP
     if (REQUIRE_OTP_ON_EVERY_LOGIN) {
       const otpResult = await sendOtpInternal(normEmail, userRecord.uid);
+      if (!otpResult.allowed) {
+        return res.status(otpResult.smtpError ? 503 : 429).json({
+          success: false,
+          locked: otpResult.locked,
+          remainingWaitSeconds: otpResult.remainingWaitSeconds,
+          error: otpResult.error
+        });
+      }
       return res.json({
         success: true,
         requiresOtp: true,
@@ -1086,16 +1278,12 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
 
     // Otherwise: email is verified and REQUIRE_OTP_ON_EVERY_LOGIN is false
     const customToken = await auth.createCustomToken(userRecord.uid);
+    const fullUserProfile = await getNormalizedUserProfile(userRecord.uid, userRecord);
 
     return res.json({
       success: true,
       customToken: customToken,
-      user: {
-        uid: userRecord.uid,
-        email: userRecord.email,
-        name: userRecord.displayName || 'VIP Member',
-        emailVerified: true
-      },
+      user: fullUserProfile,
       message: 'Login successful!'
     });
 
@@ -1106,71 +1294,195 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
 });
 
 /**
- * POST /api/user/address & /api/auth/save-address
- * Saves full delivery address for user profile after login/signup
+ * POST /api/user/address, /api/auth/save-address, /api/user/profile
+ * Saves delivery address or allowed profile updates to Firestore cleanly
  */
-app.post(['/api/user/address', '/api/auth/save-address'], async (req, res) => {
+app.post(['/api/user/address', '/api/auth/save-address', '/api/user/profile'], async (req, res) => {
   try {
-    const { uid, email, street, landmark, city, state, pincode, altPhone } = req.body;
-    if (!uid && !email) {
-      return res.status(400).json({ success: false, error: 'User UID ya email zaroori hai.' });
-    }
-    if (!street || !city || !pincode) {
-      return res.status(400).json({ success: false, error: 'Street address, city aur pincode zaroori hain.' });
+    if (!db) {
+      return res.status(503).json({ success: false, error: 'Database service unavailable.' });
     }
 
+    const { uid, email, name, username, phone, whatsapp, street, address, landmark, city, state, pincode, altPhone, isVvip } = req.body || {};
     let targetUid = uid;
-    if (!targetUid && email) {
+
+    // Verify Firebase ID token if provided to bind caller identity securely
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ') && auth) {
+      const idToken = authHeader.slice(7).trim();
+      if (idToken) {
+        try {
+          const decoded = await auth.verifyIdToken(idToken);
+          if (decoded && decoded.uid) {
+            targetUid = decoded.uid;
+          }
+        } catch (tokenErr) {
+          return res.status(401).json({ success: false, error: 'Invalid authentication session. Please sign in again.' });
+        }
+      }
+    }
+
+    if (!targetUid && email && auth) {
       try {
-        const u = await auth.getUserByEmail(email.toLowerCase().trim());
+        const u = await auth.getUserByEmail(normalizeEmail(email));
         targetUid = u.uid;
       } catch (e) {}
     }
 
-    const cleanPincode = String(pincode).replace(/\D/g, '').slice(0, 6);
+    if (!targetUid) {
+      return res.status(400).json({ success: false, error: 'Valid user account zaroori hai.' });
+    }
+
+    const resolvedStreet = typeof street === 'string' && street.trim() ? street.trim() : (typeof address === 'string' ? address.trim() : '');
+    const isProfileOnlyUpdate = req.path === '/api/user/profile' && !resolvedStreet && !city && !pincode;
+
+    if (!isProfileOnlyUpdate && (!resolvedStreet || !city || !pincode)) {
+      return res.status(400).json({ success: false, error: 'Street address, city aur pincode zaroori hain.' });
+    }
+
     const updateData = {
-      address: street.trim(),
-      street: street.trim(),
-      landmark: landmark ? landmark.trim() : '',
-      city: city.trim(),
-      state: state ? state.trim() : '',
-      pincode: cleanPincode,
-      altPhone: altPhone ? String(altPhone).trim() : '',
-      addressCompleted: true,
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
 
-    if (targetUid) {
-      await db.collection('users').doc(targetUid).set(updateData, { merge: true });
+    if (typeof name === 'string' && name.trim().length >= 2) {
+      updateData.name = name.trim();
+      updateData.username = (typeof username === 'string' && username.trim()) ? username.trim() : name.trim();
+      if (auth) {
+        try { await auth.updateUser(targetUid, { displayName: updateData.name }); } catch (e) {}
+      }
     }
+    if (typeof phone === 'string' && phone.trim()) {
+      updateData.phone = phone.trim();
+      updateData.whatsapp = (typeof whatsapp === 'string' && whatsapp.trim()) ? whatsapp.trim() : phone.trim();
+    }
+    if (resolvedStreet) {
+      updateData.address = resolvedStreet;
+      updateData.street = resolvedStreet;
+      updateData.landmark = typeof landmark === 'string' ? landmark.trim() : '';
+      updateData.city = String(city || '').trim();
+      updateData.state = typeof state === 'string' ? state.trim() : '';
+      updateData.pincode = String(pincode || '').replace(/\D/g, '').slice(0, 6);
+      updateData.altPhone = typeof altPhone === 'string' ? altPhone.trim() : '';
+      updateData.addressCompleted = true;
+    }
+    if (typeof isVvip === 'boolean') {
+      updateData.isVvip = isVvip;
+    }
+
+    await db.collection('users').doc(targetUid).set(updateData, { merge: true });
+    memoryStore.users.set(targetUid, { ...(memoryStore.users.get(targetUid) || {}), ...updateData });
+
+    const authUser = auth ? await auth.getUser(targetUid).catch(() => null) : null;
+    const normalizedUser = await getNormalizedUserProfile(targetUid, authUser);
 
     return res.json({
       success: true,
-      message: 'Delivery address successfully save ho gaya!',
-      addressData: updateData
+      message: 'Profile & delivery details successfully save ho gaye!',
+      addressData: updateData,
+      user: normalizedUser
     });
   } catch (error) {
     console.error('❌ [Save Address Error]:', error);
-    return res.status(500).json({ success: false, error: 'Address save karne mein takleef aayi. Kripya dobara try karein.' });
+    return res.status(500).json({ success: false, error: 'Profile save karne mein takleef aayi. Kripya dobara try karein.' });
+  }
+});
+
+/**
+ * GET /api/settings/payment
+ * Public store payment settings (UPI ID, discount, QR path)
+ */
+app.get('/api/settings/payment', async (req, res) => {
+  const defaults = {
+    upiId: '7878075218@yapl',
+    payeeName: 'VICEVAULT Official Store',
+    upiDiscount: 20,
+    instructions: 'Scan QR with GPay, PhonePe, Paytm or CRED. Exact amount is automatically locked!',
+    qrImage: 'images/upi_qr.jpg'
+  };
+  try {
+    if (!db) return res.json({ success: true, settings: defaults });
+    const snap = await db.collection('storeSettings').doc('payment').get();
+    if (!snap.exists) {
+      return res.json({ success: true, settings: defaults });
+    }
+    return res.json({ success: true, settings: { ...defaults, ...(snap.data() || {}) } });
+  } catch (error) {
+    return res.json({ success: true, settings: defaults });
   }
 });
 
 /**
  * POST /api/orders
- * Store/sync customer order in Cloud Firestore
+ * Store customer order cleanly in Cloud Firestore (matches Admin Dashboard & Storefront Tracking schema)
  */
 app.post('/api/orders', async (req, res) => {
   try {
-    const orderData = req.body;
-    if (!orderData || !orderData.orderId) {
-      return res.status(400).json({ success: false, error: 'Order ID zaroori hai.' });
+    if (!db) {
+      return res.status(503).json({ success: false, error: 'Database service unavailable.' });
     }
-    await db.collection('orders').doc(orderData.orderId).set({
-      ...orderData,
+    const orderData = req.body || {};
+    const orderId = String(orderData.orderId || '').trim();
+    if (!orderId || !/^#?[A-Za-z0-9_-]{3,40}$/.test(orderId)) {
+      return res.status(400).json({ success: false, error: 'Valid Order ID zaroori hai.' });
+    }
+
+    const custObj = orderData.customer && typeof orderData.customer === 'object' ? orderData.customer : {};
+    const customerName = String(custObj.name || orderData.customerName || '').trim().slice(0, 120);
+    const customerPhone = String(custObj.phone || orderData.customerPhone || '').trim().slice(0, 24);
+    const customerEmail = (custObj.email || orderData.customerEmail) ? normalizeEmail(custObj.email || orderData.customerEmail) : '';
+
+    if (!customerName || !customerPhone || !Array.isArray(orderData.items) || orderData.items.length === 0) {
+      return res.status(400).json({ success: false, error: 'Customer aur item details zaroori hain.' });
+    }
+
+    let verifiedUid = orderData.userId || orderData.customerUid || null;
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ') && auth) {
+      const idToken = authHeader.slice(7).trim();
+      if (idToken) {
+        try {
+          const decoded = await auth.verifyIdToken(idToken);
+          if (decoded && decoded.uid) verifiedUid = decoded.uid;
+        } catch (e) {}
+      }
+    }
+
+    const sanitizedCustomer = {
+      name: customerName,
+      phone: customerPhone,
+      email: customerEmail,
+      address: String(custObj.address || orderData.address || '').trim().slice(0, 300),
+      landmark: String(custObj.landmark || orderData.landmark || '').trim().slice(0, 150),
+      city: String(custObj.city || orderData.city || '').trim().slice(0, 80),
+      state: String(custObj.state || orderData.state || '').trim().slice(0, 80),
+      pincode: String(custObj.pincode || orderData.pincode || '').replace(/\D/g, '').slice(0, 6)
+    };
+
+    const sanitizedOrder = {
+      orderId,
+      userId: verifiedUid,
+      customerUid: verifiedUid,
+      date: String(orderData.date || orderData.createdAtDisplay || new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })),
+      customer: sanitizedCustomer,
+      customerEmail: customerEmail,
+      items: orderData.items.slice(0, 30),
+      subtotal: Number(orderData.subtotal) || 0,
+      discount: Number(orderData.discount) || 0,
+      vvipDiscount: Number(orderData.vvipDiscount) || 0,
+      isVvipOrder: Boolean(orderData.isVvipOrder),
+      total: Number(orderData.total) || 0,
+      paymentMethod: String(orderData.paymentMethod || 'Cash on Delivery (COD)').slice(0, 60),
+      transactionId: String(orderData.transactionId || orderData.utrNumber || 'N/A').trim().slice(0, 80),
+      status: String(orderData.status || orderData.orderStatus || 'Pending').slice(0, 50),
+      courier: String(orderData.courier || orderData.trackingCourier || 'Delhivery Express').trim().slice(0, 80),
+      trackingNumber: String(orderData.trackingNumber || ('TRK-' + (orderId.replace(/[^0-9]/g, '') || '900001'))).trim().slice(0, 80),
+      trackingLocation: String(orderData.trackingLocation || 'Order Confirmed in ViceVault inventory. Awaiting store verification & packing.').trim().slice(0, 300),
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    }, { merge: true });
-    return res.json({ success: true, message: 'Order successfully saved in Firestore', orderId: orderData.orderId });
+    };
+
+    await db.collection('orders').doc(orderId).set(sanitizedOrder, { merge: true });
+    return res.json({ success: true, message: 'Order successfully saved in Firestore', orderId });
   } catch (error) {
     console.error('❌ [Order Save Error]:', error);
     return res.status(500).json({ success: false, error: 'Order save karne mein takleef aayi.' });
@@ -1178,29 +1490,152 @@ app.post('/api/orders', async (req, res) => {
 });
 
 /**
+ * GET /api/user/orders
+ * Authenticated customer's own order history (verified via Firebase ID token)
+ */
+app.get('/api/user/orders', async (req, res) => {
+  try {
+    if (!db || !auth) {
+      return res.status(503).json({ success: false, error: 'Service unavailable.' });
+    }
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ success: false, error: 'Authentication required.' });
+    }
+    const idToken = authHeader.slice(7).trim();
+    let decoded;
+    try {
+      decoded = await auth.verifyIdToken(idToken);
+    } catch (e) {
+      return res.status(401).json({ success: false, error: 'Invalid session token.' });
+    }
+
+    const orderMap = new Map();
+    const uidSnap1 = await db.collection('orders').where('userId', '==', decoded.uid).get().catch(() => null);
+    if (uidSnap1) uidSnap1.forEach(d => orderMap.set(d.id, { ...d.data(), orderId: d.data().orderId || d.id }));
+    const uidSnap2 = await db.collection('orders').where('customerUid', '==', decoded.uid).get().catch(() => null);
+    if (uidSnap2) uidSnap2.forEach(d => orderMap.set(d.id, { ...d.data(), orderId: d.data().orderId || d.id }));
+    if (decoded.email) {
+      const emailSnap = await db.collection('orders').where('customerEmail', '==', normalizeEmail(decoded.email)).get().catch(() => null);
+      if (emailSnap) emailSnap.forEach(d => orderMap.set(d.id, { ...d.data(), orderId: d.data().orderId || d.id }));
+    }
+
+    const orders = Array.from(orderMap.values()).map(o => ({
+      ...o,
+      createdAt: o.createdAt && typeof o.createdAt.toDate === 'function' ? o.createdAt.toDate().toISOString() : (o.createdAt || null),
+      updatedAt: o.updatedAt && typeof o.updatedAt.toDate === 'function' ? o.updatedAt.toDate().toISOString() : (o.updatedAt || null)
+    }));
+    orders.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+    return res.json({ success: true, count: orders.length, orders });
+  } catch (error) {
+    console.error('❌ [User Orders Fetch Error]:', error);
+    return res.status(500).json({ success: false, error: 'Could not fetch your orders.' });
+  }
+});
+
+/**
  * GET /api/orders/:orderId
- * Fetch order tracking status from Cloud Firestore
+ * Public order tracking lookup by Order ID (#GTA-XXXXXX)
  */
 app.get('/api/orders/:orderId', async (req, res) => {
   try {
-    const orderId = req.params.orderId;
-    const doc = await db.collection('orders').doc(orderId).get();
-    if (!doc.exists) {
+    if (!db) {
+      return res.status(503).json({ success: false, error: 'Database service unavailable.' });
+    }
+    const rawParam = decodeURIComponent(String(req.params.orderId || '')).trim();
+    const withoutHash = rawParam.replace(/^#/, '');
+    if (!withoutHash || !/^[A-Za-z0-9_-]{3,40}$/.test(withoutHash)) {
+      return res.status(400).json({ success: false, error: 'Valid Order ID format required.' });
+    }
+
+    const candidates = Array.from(new Set([rawParam, '#' + withoutHash, withoutHash, '#' + withoutHash.toUpperCase(), withoutHash.toUpperCase()]));
+    let matchedDoc = null;
+    for (const cid of candidates) {
+      const snap = await db.collection('orders').doc(cid).get();
+      if (snap.exists) {
+        matchedDoc = snap;
+        break;
+      }
+    }
+
+    if (!matchedDoc) {
       return res.status(404).json({ success: false, error: 'Order nahi mila' });
     }
-    return res.json({ success: true, order: doc.data() });
+
+    const d = matchedDoc.data() || {};
+    const cust = d.customer && typeof d.customer === 'object' ? d.customer : {};
+    return res.json({
+      success: true,
+      order: {
+        orderId: d.orderId || matchedDoc.id,
+        date: d.date || d.createdAtDisplay || '',
+        customer: {
+          name: cust.name || d.customerName || 'Customer',
+          city: cust.city || d.city || '',
+          state: cust.state || d.state || '',
+          pincode: cust.pincode || d.pincode || ''
+        },
+        items: Array.isArray(d.items) ? d.items : [],
+        subtotal: Number(d.subtotal) || 0,
+        discount: Number(d.discount) || 0,
+        vvipDiscount: Number(d.vvipDiscount) || 0,
+        isVvipOrder: Boolean(d.isVvipOrder),
+        total: Number(d.total) || 0,
+        paymentMethod: d.paymentMethod || 'Cash on Delivery (COD)',
+        status: d.status || d.orderStatus || 'Pending',
+        courier: d.courier || d.trackingCourier || 'Delhivery Express',
+        trackingNumber: d.trackingNumber || '',
+        trackingLocation: d.trackingLocation || '',
+        createdAt: d.createdAt && typeof d.createdAt.toDate === 'function' ? d.createdAt.toDate().toISOString() : (d.createdAt || null)
+      }
+    });
   } catch (error) {
     console.error('❌ [Order Fetch Error]:', error);
     return res.status(500).json({ success: false, error: 'Could not fetch order' });
   }
 });
 
+// -------------------------------------------------------------
+// 7B. PROTECTED ADMIN API ENDPOINTS
+// -------------------------------------------------------------
+
+/**
+ * POST /api/admin/login
+ */
+app.post('/api/admin/login', adminLoginLimiter, (req, res) => {
+  if (!ADMIN_PASSWORD) {
+    return res.status(503).json({ success: false, error: 'Admin password server par configure nahi hai.' });
+  }
+  const { password } = req.body || {};
+  if (!password || typeof password !== 'string') {
+    return res.status(400).json({ success: false, error: 'Admin password zaroori hai.' });
+  }
+  const valid = timingSafeCompare(hashSha256Hex(password), hashSha256Hex(ADMIN_PASSWORD));
+  if (!valid) {
+    return res.status(401).json({ success: false, error: 'Galat Admin Password!' });
+  }
+  const token = createAdminToken();
+  return res.json({
+    success: true,
+    token,
+    expiresAt: Date.now() + ADMIN_TOKEN_TTL_MS
+  });
+});
+
+/**
+ * GET /api/admin/verify
+ */
+app.get('/api/admin/verify', requireAdminAuth, (req, res) => {
+  return res.json({ success: true, valid: true, expiresAt: req.adminSession.exp });
+});
+
 /**
  * GET /api/admin/users
- * Returns list of all registered users with complete login & address details for Admin Dashboard
  */
-app.get('/api/admin/users', async (req, res) => {
+app.get('/api/admin/users', requireAdminAuth, async (req, res) => {
   try {
+    if (!db) return res.status(503).json({ success: false, error: 'Database unavailable' });
     let snap;
     try {
       snap = await db.collection('users').orderBy('createdAt', 'desc').get();
@@ -1225,6 +1660,7 @@ app.get('/api/admin/users', async (req, res) => {
         pincode: d.pincode || '',
         addressCompleted: Boolean(d.addressCompleted || (d.address && d.pincode)),
         emailVerified: d.emailVerified === true,
+        isVvip: Boolean(d.isVvip),
         role: d.role || 'customer',
         createdAt: d.createdAt && d.createdAt.toDate ? d.createdAt.toDate().toISOString() : (d.createdAt || null),
         joinedDate: d.createdAt && d.createdAt.toDate ? d.createdAt.toDate().toLocaleDateString('en-IN', { dateStyle: 'medium' }) : ''
@@ -1237,10 +1673,150 @@ app.get('/api/admin/users', async (req, res) => {
   }
 });
 
+/**
+ * GET /api/admin/orders
+ */
+app.get('/api/admin/orders', requireAdminAuth, async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ success: false, error: 'Database unavailable' });
+    let snap;
+    try {
+      snap = await db.collection('orders').orderBy('createdAt', 'desc').get();
+    } catch (e) {
+      snap = await db.collection('orders').get();
+    }
+    const orders = [];
+    snap.forEach(doc => {
+      const d = doc.data() || {};
+      orders.push({
+        ...d,
+        orderId: d.orderId || doc.id,
+        createdAt: d.createdAt && d.createdAt.toDate ? d.createdAt.toDate().toISOString() : (d.createdAt || null),
+        updatedAt: d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : (d.updatedAt || null)
+      });
+    });
+    return res.json({ success: true, count: orders.length, orders });
+  } catch (error) {
+    console.error('❌ [Admin Orders Fetch Error]:', error);
+    return res.status(500).json({ success: false, error: 'Could not fetch orders' });
+  }
+});
+
+/**
+ * PUT /api/admin/orders/:orderId
+ */
+app.put('/api/admin/orders/:orderId', requireAdminAuth, async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ success: false, error: 'Database unavailable' });
+    const orderId = decodeURIComponent(String(req.params.orderId || '')).trim();
+    if (!orderId) return res.status(400).json({ success: false, error: 'Order ID required' });
+
+    const { status, courier, trackingNumber, trackingLocation, paymentMethod, transactionId } = req.body || {};
+    const updatePayload = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+    if (status !== undefined) updatePayload.status = String(status);
+    if (courier !== undefined) updatePayload.courier = String(courier);
+    if (trackingNumber !== undefined) updatePayload.trackingNumber = String(trackingNumber);
+    if (trackingLocation !== undefined) updatePayload.trackingLocation = String(trackingLocation);
+    if (paymentMethod !== undefined) updatePayload.paymentMethod = String(paymentMethod);
+    if (transactionId !== undefined) updatePayload.transactionId = String(transactionId);
+
+    await db.collection('orders').doc(orderId).set(updatePayload, { merge: true });
+    return res.json({ success: true, orderId, message: 'Order updated' });
+  } catch (error) {
+    console.error('❌ [Admin Order Update Error]:', error);
+    return res.status(500).json({ success: false, error: 'Could not update order' });
+  }
+});
+
+/**
+ * DELETE /api/admin/orders/:orderId
+ */
+app.delete('/api/admin/orders/:orderId', requireAdminAuth, async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ success: false, error: 'Database unavailable' });
+    const orderId = decodeURIComponent(String(req.params.orderId || '')).trim();
+    if (!orderId) return res.status(400).json({ success: false, error: 'Order ID required' });
+    await db.collection('orders').doc(orderId).delete();
+    return res.json({ success: true, orderId });
+  } catch (error) {
+    console.error('❌ [Admin Order Delete Error]:', error);
+    return res.status(500).json({ success: false, error: 'Could not delete order' });
+  }
+});
+
+/**
+ * DELETE /api/admin/orders
+ */
+app.delete('/api/admin/orders', requireAdminAuth, async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ success: false, error: 'Database unavailable' });
+    const snap = await db.collection('orders').get();
+    const batch = db.batch();
+    snap.forEach(doc => batch.delete(doc.ref));
+    await batch.commit();
+    return res.json({ success: true, deletedCount: snap.size });
+  } catch (error) {
+    console.error('❌ [Admin Orders Clear Error]:', error);
+    return res.status(500).json({ success: false, error: 'Could not clear orders' });
+  }
+});
+
+/**
+ * POST /api/admin/settings/payment
+ */
+app.post('/api/admin/settings/payment', requireAdminAuth, async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ success: false, error: 'Database unavailable' });
+    const { upiId, payeeName, upiDiscount, instructions, qrImage } = req.body || {};
+    const payload = {
+      upiId: String(upiId || '7878075218@yapl').trim(),
+      payeeName: String(payeeName || 'VICEVAULT Official Store').trim(),
+      upiDiscount: Math.max(0, Number(upiDiscount) || 0),
+      instructions: String(instructions || '').trim(),
+      qrImage: String(qrImage || 'images/upi_qr.jpg').trim(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    };
+    await db.collection('storeSettings').doc('payment').set(payload, { merge: true });
+    return res.json({ success: true, settings: payload });
+  } catch (error) {
+    console.error('❌ [Admin Payment Settings Error]:', error);
+    return res.status(500).json({ success: false, error: 'Could not save payment settings' });
+  }
+});
+
 // -------------------------------------------------------------
-// 8. Serve Static Frontend Files (Unified Hosting)
+// 8. Hardened Static Frontend File Hosting (Block Secrets/Server Files)
 // -------------------------------------------------------------
-app.use(express.static(path.resolve(__dirname)));
+const BLOCKED_STATIC_PATHS = new Set([
+  '/server.js',
+  '/firebase-credentials.js',
+  '/firestore.rules',
+  '/package.json',
+  '/package-lock.json',
+  '/readme.md'
+]);
+
+app.use((req, res, next) => {
+  const reqPath = (req.path || '').toLowerCase();
+  const baseName = path.basename(reqPath);
+  if (
+    BLOCKED_STATIC_PATHS.has(reqPath) ||
+    baseName.startsWith('.') ||
+    baseName.startsWith('._') ||
+    reqPath.includes('/service-account') ||
+    reqPath.startsWith('/.env') ||
+    reqPath.startsWith('/.git') ||
+    reqPath.startsWith('/node_modules')
+  ) {
+    return res.status(404).send('Not Found');
+  }
+  return next();
+});
+
+app.use(express.static(path.resolve(__dirname), {
+  dotfiles: 'deny',
+  index: ['index.html']
+}));
 
 app.get('/', (req, res) => {
   res.sendFile(path.resolve(__dirname, 'index.html'));
@@ -1252,10 +1828,11 @@ app.get('/', (req, res) => {
 app.listen(PORT, () => {
   console.log(`\n======================================================`);
   console.log(`🚀 VICEVAULT Store & Auth Server is LIVE!`);
-  console.log(`📡 URL: http://localhost:${PORT}`);
-  console.log(`🔒 Project: ${serviceAccount.project_id}`);
+  console.log(`📡 URL: http://localhost:${PORT} (${IS_PRODUCTION ? 'PRODUCTION' : (process.env.NODE_ENV || 'development')})`);
+  console.log(`🔒 Project: ${FIREBASE_PROJECT_ID} (Firebase Admin: ${auth && db ? 'READY' : 'NOT READY'})`);
   console.log(`⏳ Lockout Duration: 12 Hours (on 5 failed attempts)`);
   console.log(`🛡️  OTP on Every Login: ${REQUIRE_OTP_ON_EVERY_LOGIN ? 'ENABLED' : 'DISABLED'}`);
-  console.log(`✉️  SMTP: ${getMailTransporter() ? 'Gmail Configured' : 'Dev Console Mode (Set .env for live)'}`);
+  console.log(`✉️  SMTP: ${getMailTransporter() ? 'Gmail SMTP Configured' : 'NOT CONFIGURED (Set EMAIL_USER & EMAIL_APP_PASSWORD)'}`);
+  console.log(`🔐 Admin Portal Auth: ${ADMIN_PASSWORD ? 'ENABLED' : 'NOT CONFIGURED (Set ADMIN_PASSWORD)'}`);
   console.log(`======================================================\n`);
 });
