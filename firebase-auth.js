@@ -25,7 +25,7 @@
 
     // When hosted statically on GitHub Pages (sachindhabai1.github.io)
     if (loc.hostname && loc.hostname.endsWith('.github.io')) {
-      return 'http://129.121.170.187:5001';
+      return 'https://vicevault.129.121.170.187.sslip.io';
     }
 
     return '';
