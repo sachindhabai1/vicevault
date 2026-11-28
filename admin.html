@@ -1022,6 +1022,19 @@
       }
     }
 
+    function escapeHtml(val) {
+      return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function sanitizeOrderIdArg(id) {
+      return String(id || '').replace(/[^A-Za-z0-9_#-]/g, '');
+    }
+
     // Orders Functions (Strictly backed by authenticated Admin API)
     function getOrders() {
       if (Array.isArray(window._cachedAdminOrders)) {
@@ -1104,33 +1117,38 @@
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-white/[0.02] transition-colors';
 
-        const itemsSummary = order.items.map(it => `${it.qty}x ${it.name}`).join(', ');
+        const cust = order.customer || {};
+        const itemsSummary = (order.items || []).map(it => `${Number(it.qty) || 1}x ${escapeHtml(it.name)}`).join(', ');
         const isUpi = (order.paymentMethod || '').includes('UPI');
+        const safeOid = escapeHtml(order.orderId);
+        const safeOidArg = sanitizeOrderIdArg(order.orderId);
+        const phoneDigits = String(cust.phone || '').replace(/[^0-9]/g, '');
+        const waPhone = phoneDigits.startsWith('91') && phoneDigits.length > 10 ? phoneDigits : ('91' + phoneDigits.slice(-10));
 
         tr.innerHTML = `
           <td class="py-4 px-5">
-            <span class="font-mono font-semibold text-[#F0D9B5]">${order.orderId}</span>
-            <div class="text-[10px] text-[#6e6e73] mt-0.5">${order.date}</div>
+            <span class="font-mono font-semibold text-[#F0D9B5]">${safeOid}</span>
+            <div class="text-[10px] text-[#6e6e73] mt-0.5">${escapeHtml(order.date)}</div>
           </td>
           <td class="py-4 px-5">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-medium text-white">${order.customer.name}</span>
+              <span class="font-medium text-white">${escapeHtml(cust.name)}</span>
               ${order.isVvipOrder ? `<span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[9px] font-black bg-gradient-to-r from-amber-500/20 to-purple-500/20 text-amber-300 border border-amber-400/40 shadow-sm">💎 VVIP+ (10% OFF)</span>` : ''}
               ${order.vvipPassFee >= 69 ? `<span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/15 text-emerald-300 border border-emerald-400/40">+₹69 Pass</span>` : ''}
             </div>
             <div class="text-[11px] text-[#86868b] flex items-center gap-1 mt-0.5">
-              <span>📞 ${order.customer.phone}</span>
+              <span>📞 ${escapeHtml(cust.phone)}</span>
             </div>
-            <div class="text-[10px] text-[#6e6e73] truncate max-w-xs">${order.customer.address}, ${order.customer.city} (${order.customer.pincode})</div>
+            <div class="text-[10px] text-[#6e6e73] truncate max-w-xs">${escapeHtml(cust.address)}, ${escapeHtml(cust.city)} (${escapeHtml(cust.pincode)})</div>
           </td>
           <td class="py-4 px-5 max-w-xs">
             <span class="text-[#f5f5f7] line-clamp-1 font-normal">${itemsSummary}</span>
-            <span class="text-[10px] text-[#6e6e73]">${order.items.length} item(s)</span>
+            <span class="text-[10px] text-[#6e6e73]">${(order.items || []).length} item(s)</span>
           </td>
           <td class="py-4 px-5">
-            <span class="font-semibold text-white text-sm">₹${order.total}</span>
-            ${order.vvipDiscount && order.vvipDiscount > 0 ? `<div class="text-[10px] text-amber-300 font-medium">₹${order.vvipDiscount} VVIP+ 10% Off</div>` : ''}
-            ${order.discount && order.discount > 0 ? `<div class="text-[10px] text-emerald-400 font-medium">₹${order.discount} Discount Applied</div>` : ''}
+            <span class="font-semibold text-white text-sm">₹${Number(order.total) || 0}</span>
+            ${order.vvipDiscount && order.vvipDiscount > 0 ? `<div class="text-[10px] text-amber-300 font-medium">₹${Number(order.vvipDiscount) || 0} VVIP+ 10% Off</div>` : ''}
+            ${order.discount && order.discount > 0 ? `<div class="text-[10px] text-emerald-400 font-medium">₹${Number(order.discount) || 0} Discount Applied</div>` : ''}
           </td>
           <td class="py-4 px-5">
             <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-medium ${isUpi ? 'apple-glass-btn-primary/20 text-[#F0D9B5] border border-[#F0D9B5]/30' : 'bg-white/[0.08] text-[#86868b]'}">
@@ -1139,12 +1157,12 @@
             ${order.transactionId && order.transactionId !== 'N/A' ? `
               <div class="font-mono text-[10px] text-white mt-1 flex items-center gap-1">
                 <span class="text-[#86868b]">UTR:</span>
-                <span class="text-[#F0D9B5] font-semibold">${order.transactionId}</span>
+                <span class="text-[#F0D9B5] font-semibold">${escapeHtml(order.transactionId)}</span>
               </div>
             ` : ''}
           </td>
           <td class="py-4 px-5">
-            <select onchange="updateOrderStatus('${order.orderId}', this.value)" class="bg-black/60 border border-white/[0.12] text-white text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-[#F0D9B5] font-normal">
+            <select onchange="updateOrderStatus('${safeOidArg}', this.value)" class="bg-black/60 border border-white/[0.12] text-white text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-[#F0D9B5] font-normal">
               <option value="Pending" ${order.status === 'Pending' ? 'selected' : ''}>Pending</option>
               <option value="Confirmed" ${order.status === 'Confirmed' ? 'selected' : ''}>Confirmed</option>
               <option value="Shipped" ${order.status === 'Shipped' ? 'selected' : ''}>Shipped</option>
@@ -1155,13 +1173,13 @@
           </td>
           <td class="py-4 px-5 text-right">
             <div class="flex items-center justify-end gap-1.5">
-              <a href="https://wa.me/${(order.customer?.phone || '').replace(/[^0-9]/g, '').startsWith('91') && (order.customer?.phone || '').replace(/[^0-9]/g, '').length > 10 ? (order.customer?.phone || '').replace(/[^0-9]/g, '') : ('91' + (order.customer?.phone || '').replace(/[^0-9]/g, '').slice(-10))}?text=Namaste%20${encodeURIComponent(order.customer?.name || 'Customer')},%20regarding%20your%20ViceVault%20Order%20${order.orderId}" target="_blank" title="WhatsApp Customer" class="p-1.5 rounded-lg text-emerald-400 bg-emerald-950/40 hover:bg-emerald-950/80 border border-emerald-500/30 transition-colors">
+              <a href="https://wa.me/${waPhone}?text=Namaste%20${encodeURIComponent(cust.name || 'Customer')},%20regarding%20your%20ViceVault%20Order%20${encodeURIComponent(order.orderId || '')}" target="_blank" title="WhatsApp Customer" class="p-1.5 rounded-lg text-emerald-400 bg-emerald-950/40 hover:bg-emerald-950/80 border border-emerald-500/30 transition-colors">
                 <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
               </a>
-              <button onclick="viewOrderDetail('${order.orderId}')" title="View Full Details" class="p-1.5 rounded-lg text-[#86868b] hover:text-white apple-glass-pill">
+              <button onclick="viewOrderDetail('${safeOidArg}')" title="View Full Details" class="p-1.5 rounded-lg text-[#86868b] hover:text-white apple-glass-pill">
                 <i data-lucide="eye" class="w-3.5 h-3.5"></i>
               </button>
-              <button onclick="deleteOrder('${order.orderId}')" title="Delete Order" class="p-1.5 rounded-lg text-red-400 hover:text-red-300 bg-red-950/40 border border-red-800/40">
+              <button onclick="deleteOrder('${safeOidArg}')" title="Delete Order" class="p-1.5 rounded-lg text-red-400 hover:text-red-300 bg-red-950/40 border border-red-800/40">
                 <i data-lucide="trash" class="w-3.5 h-3.5"></i>
               </button>
             </div>
@@ -1254,23 +1272,33 @@
       document.getElementById('modalOrderId').textContent = order.orderId;
       const content = document.getElementById('modalOrderContent');
 
-      let itemsHtml = order.items.map(it => `
+      let itemsHtml = (order.items || []).map(it => {
+        const qty = Number(it.qty) || 1;
+        const price = Number(it.price) || 0;
+        return `
         <div class="flex items-center justify-between py-2 border-b border-white/[0.06]">
           <div>
-            <p class="font-medium text-white">${it.name}</p>
-            <p class="text-[11px] text-[#86868b]">Qty: ${it.qty} × ₹${it.price}</p>
+            <p class="font-medium text-white">${escapeHtml(it.name)}</p>
+            <p class="text-[11px] text-[#86868b]">Qty: ${qty} × ₹${price}</p>
           </div>
-          <span class="font-medium text-[#F0D9B5]">₹${it.qty * it.price}</span>
+          <span class="font-medium text-[#F0D9B5]">₹${qty * price}</span>
         </div>
-      `).join('');
+      `;
+      }).join('');
+
+      const cust = order.customer || {};
+      const safeOidArg = sanitizeOrderIdArg(order.orderId);
+      const safeTotal = Number(order.total) || 0;
+      const safeDiscount = Number(order.discount) || 0;
+      const safeVvipFee = Number(order.vvipPassFee) || 0;
 
       content.innerHTML = `
         <div class="apple-glass-inner p-4 rounded-2xl space-y-1.5">
           <p class="text-[10px] text-[#F0D9B5] uppercase font-semibold tracking-wider">Customer Details</p>
-          <p class="text-sm font-semibold text-white">${order.customer.name}</p>
-          <p class="text-xs text-[#86868b]">Phone: <strong class="text-white">${order.customer.phone}</strong></p>
-          <p class="text-xs text-[#86868b]">Address: ${order.customer.address}, ${order.customer.city}, ${order.customer.state || ''} - ${order.customer.pincode}</p>
-          <p class="text-[10px] text-[#6e6e73] mt-1">Placed On: ${order.date}</p>
+          <p class="text-sm font-semibold text-white">${escapeHtml(cust.name)}</p>
+          <p class="text-xs text-[#86868b]">Phone: <strong class="text-white">${escapeHtml(cust.phone)}</strong></p>
+          <p class="text-xs text-[#86868b]">Address: ${escapeHtml(cust.address)}, ${escapeHtml(cust.city)}, ${escapeHtml(cust.state)} - ${escapeHtml(cust.pincode)}</p>
+          <p class="text-[10px] text-[#6e6e73] mt-1">Placed On: ${escapeHtml(order.date)}</p>
         </div>
 
         <div class="space-y-1">
@@ -1281,33 +1309,33 @@
         <div class="apple-glass-inner p-3.5 rounded-2xl space-y-2">
           <div class="flex justify-between items-center text-xs">
             <span class="text-[#86868b]">Payment Mode:</span>
-            <span class="font-semibold text-white">${order.paymentMethod || 'COD'}</span>
+            <span class="font-semibold text-white">${escapeHtml(order.paymentMethod || 'COD')}</span>
           </div>
-          ${order.vvipPassFee && order.vvipPassFee > 0 ? `
+          ${safeVvipFee > 0 ? `
           <div class="flex justify-between items-center text-xs text-amber-300">
-            <span>💎 VVIP+ Lifetime Pass Fee:</span>
-            <span class="font-bold">+₹${order.vvipPassFee}</span>
+            <span>💎 VVIP+ Lifetime Pass Fee (Confirms on Order Confirm):</span>
+            <span class="font-bold">+₹${safeVvipFee}</span>
           </div>
           ` : ''}
-          ${order.discount && order.discount > 0 ? `
+          ${safeDiscount > 0 ? `
           <div class="flex justify-between items-center text-xs">
             <span class="text-[#86868b]">Items Subtotal:</span>
-            <span class="text-white">₹${order.subtotal || (order.total + order.discount)}</span>
+            <span class="text-white">₹${Number(order.subtotal) || (safeTotal + safeDiscount)}</span>
           </div>
           <div class="flex justify-between items-center text-xs text-emerald-400">
             <span>Total Savings / Discount:</span>
-            <span class="font-bold">-₹${order.discount}</span>
+            <span class="font-bold">-₹${safeDiscount}</span>
           </div>
           ` : ''}
           ${order.transactionId && order.transactionId !== 'N/A' ? `
           <div class="flex justify-between items-center text-xs pt-1.5 border-t border-white/[0.06]">
             <span class="text-[#86868b]">UPI Transaction / UTR:</span>
-            <span class="font-mono font-bold text-[#F0D9B5] bg-black/60 px-2.5 py-1 rounded-lg border border-white/[0.1] select-all">${order.transactionId}</span>
+            <span class="font-mono font-bold text-[#F0D9B5] bg-black/60 px-2.5 py-1 rounded-lg border border-white/[0.1] select-all">${escapeHtml(order.transactionId)}</span>
           </div>
           ` : ''}
           <div class="flex justify-between items-center pt-1.5 border-t border-white/[0.06] text-sm font-semibold text-white">
             <span>Total Payable</span>
-            <span class="text-base text-white font-bold">₹${order.total}</span>
+            <span class="text-base text-white font-bold">₹${safeTotal}</span>
           </div>
         </div>
 
@@ -1324,7 +1352,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label class="text-[10px] text-[#86868b] block mb-1">Confirmation & Order Status</label>
-              <select id="editOrderStatus_${order.orderId}" class="w-full apple-glass-input text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-[#F0D9B5]">
+              <select id="editOrderStatus_${safeOidArg}" class="w-full apple-glass-input text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-[#F0D9B5]">
                 <option value="Pending" ${order.status === 'Pending' ? 'selected' : ''}>Pending (Awaiting Verification)</option>
                 <option value="Confirmed" ${order.status === 'Confirmed' ? 'selected' : ''}>Confirmed (Store Verified & Packing)</option>
                 <option value="Shipped" ${order.status === 'Shipped' ? 'selected' : ''}>Shipped (In Transit)</option>
@@ -1336,22 +1364,22 @@
 
             <div>
               <label class="text-[10px] text-[#86868b] block mb-1">Courier Partner</label>
-              <input type="text" id="editCourier_${order.orderId}" value="${order.courier || 'Delhivery Express'}" placeholder="e.g. Delhivery, Blue Dart, Shadowfax" class="w-full apple-glass-input text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-[#F0D9B5]">
+              <input type="text" id="editCourier_${safeOidArg}" value="${escapeHtml(order.courier || 'Delhivery Express')}" placeholder="e.g. Delhivery, Blue Dart, Shadowfax" class="w-full apple-glass-input text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-[#F0D9B5]">
             </div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label class="text-[10px] text-[#86868b] block mb-1">AWB / Tracking Number</label>
-              <input type="text" id="editTrackingNumber_${order.orderId}" value="${order.trackingNumber || ('TRK-' + (order.orderId.replace(/[^0-9]/g, '') || '948201'))}" placeholder="e.g. DL123456789" class="w-full apple-glass-input text-white text-xs rounded-xl px-3 py-2 font-mono focus:outline-none focus:border-[#F0D9B5]">
+              <input type="text" id="editTrackingNumber_${safeOidArg}" value="${escapeHtml(order.trackingNumber || ('TRK-' + (safeOidArg.replace(/[^0-9]/g, '') || '948201')))}" placeholder="e.g. DL123456789" class="w-full apple-glass-input text-white text-xs rounded-xl px-3 py-2 font-mono focus:outline-none focus:border-[#F0D9B5]">
             </div>
             <div>
               <label class="text-[10px] text-[#86868b] block mb-1">Where Order Has Reached (Location Hub Note)</label>
-              <input type="text" id="editTrackingLocation_${order.orderId}" value="${order.trackingLocation || ''}" placeholder="e.g. Arrived at Delhi Sorting Hub, in transit to Jaipur" class="w-full apple-glass-input text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-[#F0D9B5]">
+              <input type="text" id="editTrackingLocation_${safeOidArg}" value="${escapeHtml(order.trackingLocation || '')}" placeholder="e.g. Arrived at Delhi Sorting Hub, in transit to Jaipur" class="w-full apple-glass-input text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-[#F0D9B5]">
             </div>
           </div>
 
-          <button onclick="saveAdminOrderTracking('${order.orderId}')" class="w-full py-2.5 rounded-xl text-xs font-semibold text-white apple-glass-btn-primary transition-colors flex items-center justify-center gap-1.5 shadow-md shadow-[#F0D9B5]/20">
+          <button onclick="saveAdminOrderTracking('${safeOidArg}')" class="w-full py-2.5 rounded-xl text-xs font-semibold text-white apple-glass-btn-primary transition-colors flex items-center justify-center gap-1.5 shadow-md shadow-[#F0D9B5]/20">
             <i data-lucide="check" class="w-3.5 h-3.5"></i>
             <span>Save Status & Tracking Info</span>
           </button>
@@ -1456,39 +1484,45 @@
       if (noUsersState) noUsersState.classList.add('hidden');
       usersTbody.innerHTML = usersList.map((u, idx) => {
         const fullAddr = [u.address || u.street, u.landmark, u.pincode ? `PIN: ${u.pincode}` : ''].filter(Boolean).join(', ');
+        const safeAddr = escapeHtml(fullAddr);
+        const vvipBadge = u.isVvip
+          ? `<span class="text-[8px] font-black text-amber-200 bg-gradient-to-r from-amber-500/25 to-purple-500/25 border border-amber-400/60 px-1.5 py-0.2 rounded-full shrink-0">💎 VVIP+</span>`
+          : (u.vvipStatus === 'pending_verification'
+            ? `<span class="text-[8px] font-black text-amber-300 bg-amber-500/15 border border-amber-400/50 px-1.5 py-0.2 rounded-full shrink-0 animate-pulse">⏳ VVIP+ Pending</span>`
+            : (u.vvipStatus === 'rejected' ? `<span class="text-[8px] font-bold text-rose-300 bg-rose-500/15 border border-rose-500/40 px-1.5 py-0.2 rounded-full shrink-0">UTR Rejected</span>` : ''));
         return `
           <tr class="hover:bg-white/[0.03] transition-colors">
             <td class="py-3 px-4 text-white font-medium">
               <div class="flex items-center gap-2">
                 <span class="w-7 h-7 rounded-full bg-gradient-to-tr from-[#F0D9B5] to-[#D8BE96] text-[#1A1A1F] text-xs font-bold flex items-center justify-center flex-shrink-0">
-                  ${(u.name || u.username || 'U').charAt(0).toUpperCase()}
+                  ${escapeHtml((u.name || u.username || 'U').charAt(0).toUpperCase())}
                 </span>
                 <div class="min-w-0">
                   <p class="font-bold text-white text-xs truncate flex items-center gap-1.5">
-                    <span>${u.name || 'User'}</span>
-                    ${u.isVvip ? `<span class="text-[8px] font-black text-amber-200 bg-gradient-to-r from-amber-500/25 to-purple-500/25 border border-amber-400/60 px-1.5 py-0.2 rounded-full shrink-0">💎 VVIP+</span>` : ''}
+                    <span>${escapeHtml(u.name || 'User')}</span>
+                    ${vvipBadge}
                   </p>
-                  <p class="text-[10px] text-[#86868b] font-mono truncate">@${u.username || 'user'}</p>
+                  <p class="text-[10px] text-[#86868b] font-mono truncate">@${escapeHtml(u.username || 'user')}</p>
                 </div>
               </div>
             </td>
             <td class="py-3 px-4">
               <div class="flex items-center gap-1.5">
-                <span class="text-white/90 text-xs font-mono">${u.email || 'N/A'}</span>
+                <span class="text-white/90 text-xs font-mono">${escapeHtml(u.email || 'N/A')}</span>
                 <span class="text-[9px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/20">Verified ✓</span>
               </div>
             </td>
             <td class="py-3 px-4 font-mono text-emerald-400 font-medium">
-              ${u.phone ? (u.phone.startsWith('+91') ? u.phone : `+91 ${u.phone}`) : 'N/A'}
+              ${escapeHtml(u.phone ? (u.phone.startsWith('+91') ? u.phone : `+91 ${u.phone}`) : 'N/A')}
             </td>
             <td class="py-3 px-4 max-w-[220px]">
-              ${fullAddr ? `<span class="text-white/80 text-xs line-clamp-2" title="${fullAddr}">${fullAddr}</span>` : `<span class="text-[10px] font-medium text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">Address Pending</span>`}
+              ${fullAddr ? `<span class="text-white/80 text-xs line-clamp-2" title="${safeAddr}">${safeAddr}</span>` : `<span class="text-[10px] font-medium text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">Address Pending</span>`}
             </td>
             <td class="py-3 px-4 text-[#86868b]">
-              ${[u.city, u.state].filter(Boolean).join(', ') || 'India'}
+              ${escapeHtml([u.city, u.state].filter(Boolean).join(', ') || 'India')}
             </td>
             <td class="py-3 px-4 text-[11px] text-[#86868b] whitespace-nowrap">
-              ${u.joinedDate || 'Recently'}
+              ${escapeHtml(u.joinedDate || 'Recently')}
             </td>
             <td class="py-3 px-4 text-right">
               <button onclick="viewAdminUserDetail('${encodeURIComponent(u.email || u.uid || '')}')" class="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-[#F0D9B5] text-xs font-medium border border-white/[0.1] transition-colors cursor-pointer">
@@ -1522,12 +1556,15 @@
       document.getElementById('adminUserModalEmail').textContent = user.email || '';
 
       const content = document.getElementById('adminUserModalContent');
+      const safeUid = sanitizeOrderIdArg(user.uid || user.id || '');
+      const isPending = !user.isVvip && user.vvipStatus === 'pending_verification';
+      const isRejected = !user.isVvip && user.vvipStatus === 'rejected';
       content.innerHTML = `
         <div class="space-y-3.5">
           <div class="grid grid-cols-2 gap-2 p-3 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
             <div>
               <span class="text-[10px] text-[#86868b] block">Username</span>
-              <span class="font-bold text-white text-xs">@${user.username || user.name || 'user'}</span>
+              <span class="font-bold text-white text-xs">@${escapeHtml(user.username || user.name || 'user')}</span>
             </div>
             <div>
               <span class="text-[10px] text-[#86868b] block">Email Verification</span>
@@ -1535,11 +1572,11 @@
             </div>
             <div>
               <span class="text-[10px] text-[#86868b] block">Mobile / WhatsApp</span>
-              <span class="font-mono text-emerald-400 text-xs">${user.phone ? (user.phone.startsWith('+91') ? user.phone : `+91 ${user.phone}`) : 'N/A'}</span>
+              <span class="font-mono text-emerald-400 text-xs">${escapeHtml(user.phone ? (user.phone.startsWith('+91') ? user.phone : `+91 ${user.phone}`) : 'N/A')}</span>
             </div>
             <div>
               <span class="text-[10px] text-[#86868b] block">Joined Date</span>
-              <span class="text-white/80 text-xs">${user.joinedDate || 'Recently'}</span>
+              <span class="text-white/80 text-xs">${escapeHtml(user.joinedDate || 'Recently')}</span>
             </div>
           </div>
 
@@ -1549,24 +1586,43 @@
               <span>Delivery Address Details</span>
             </div>
             <div class="text-white/90 text-xs space-y-1">
-              <p><b>Street Address:</b> ${user.address || user.street || '<span class="text-amber-300">Not provided yet</span>'}</p>
-              ${user.landmark ? `<p><b>Landmark:</b> ${user.landmark}</p>` : ''}
-              <p><b>City & State:</b> ${user.city || 'N/A'}${user.state ? `, ${user.state}` : ''}</p>
-              <p><b>PIN Code:</b> <span class="font-mono">${user.pincode || 'N/A'}</span></p>
-              ${user.altPhone ? `<p><b>Alternate Phone:</b> <span class="font-mono">+91 ${user.altPhone}</span></p>` : ''}
+              <p><b>Street Address:</b> ${user.address || user.street ? escapeHtml(user.address || user.street) : '<span class="text-amber-300">Not provided yet</span>'}</p>
+              ${user.landmark ? `<p><b>Landmark:</b> ${escapeHtml(user.landmark)}</p>` : ''}
+              <p><b>City & State:</b> ${escapeHtml(user.city || 'N/A')}${user.state ? `, ${escapeHtml(user.state)}` : ''}</p>
+              <p><b>PIN Code:</b> <span class="font-mono">${escapeHtml(user.pincode || 'N/A')}</span></p>
+              ${user.altPhone ? `<p><b>Alternate Phone:</b> <span class="font-mono">+91 ${escapeHtml(user.altPhone)}</span></p>` : ''}
             </div>
           </div>
 
           <div class="p-3 rounded-2xl bg-black/40 border border-white/[0.06] text-[10px] text-[#86868b] space-y-2 font-mono">
-            <div>User UID: <span class="text-white/70">${user.uid || user.id || 'N/A'}</span></div>
-            <div class="flex items-center justify-between gap-2">
+            <div>User UID: <span class="text-white/70">${escapeHtml(user.uid || user.id || 'N/A')}</span></div>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
               <div>
-                Membership: ${user.isVvip ? `<span class="text-amber-300 font-bold">💎 VVIP+ Lifetime Member (10% OFF)</span>` : `<span class="text-[#F0D9B5]">Standard VIP Customer</span>`}
-                ${user.vvipTransactionId ? `<div class="text-[10px] text-emerald-400 mt-0.5">VVIP+ Ref ID: ${user.vvipTransactionId}</div>` : ''}
+                Membership: ${user.isVvip
+                  ? `<span class="text-amber-300 font-bold">💎 VVIP+ Lifetime Member (10% OFF Active)</span>`
+                  : (isPending
+                    ? `<span class="text-amber-300 font-bold">⏳ ₹69 Payment Verification Pending</span>`
+                    : (isRejected ? `<span class="text-rose-400 font-bold">❌ Previous VVIP+ UTR Rejected</span>` : `<span class="text-[#F0D9B5]">Standard VIP Customer</span>`))}
+                ${user.vvipTransactionId ? `<div class="text-[10px] text-emerald-400 mt-0.5">VVIP+ UTR / Ref ID: ${escapeHtml(user.vvipTransactionId)}</div>` : ''}
               </div>
-              <button type="button" onclick="toggleAdminUserVvip('${user.uid || user.id}', ${!user.isVvip})" class="px-2.5 py-1 rounded-lg ${user.isVvip ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30' : 'bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-400/40'} text-[10px] font-bold font-sans transition-colors cursor-pointer shrink-0">
-                ${user.isVvip ? 'Revoke VVIP+' : '💎 Grant VVIP+'}
-              </button>
+              <div class="flex items-center gap-1.5 shrink-0 font-sans">
+                ${user.isVvip ? `
+                  <button type="button" onclick="toggleAdminUserVvip('${safeUid}', false, 'none')" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[10px] font-bold transition-colors cursor-pointer">
+                    Revoke VVIP+
+                  </button>
+                ` : (isPending ? `
+                  <button type="button" onclick="toggleAdminUserVvip('${safeUid}', true, 'active')" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold transition-colors cursor-pointer">
+                    ✅ Approve VVIP+
+                  </button>
+                  <button type="button" onclick="toggleAdminUserVvip('${safeUid}', false, 'rejected')" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[10px] font-bold transition-colors cursor-pointer">
+                    ❌ Reject UTR
+                  </button>
+                ` : `
+                  <button type="button" onclick="toggleAdminUserVvip('${safeUid}', true, 'active')" class="px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-400/40 text-[10px] font-bold transition-colors cursor-pointer">
+                    💎 Grant VVIP+
+                  </button>
+                `)}
+              </div>
             </div>
           </div>
         </div>
@@ -1578,21 +1634,23 @@
       if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
     }
 
-    async function toggleAdminUserVvip(uid, nextState) {
+    async function toggleAdminUserVvip(uid, nextState, nextStatus) {
       if (!uid) return;
+      const resolvedStatus = nextState ? 'active' : (nextStatus || 'none');
       try {
         await adminApiFetch('/api/admin/users/' + encodeURIComponent(uid) + '/vvip', {
           method: 'PUT',
-          body: JSON.stringify({ isVvip: nextState })
+          body: JSON.stringify({ isVvip: nextState, vvipStatus: resolvedStatus })
         });
         const target = window._cachedAdminUsers.find(u => (u.uid === uid || u.id === uid));
         if (target) {
           target.isVvip = nextState;
+          target.vvipStatus = resolvedStatus;
           if (nextState && !target.vvipTransactionId) target.vvipTransactionId = 'ADMIN-GRANTED';
         }
         updateUserCountsAndRender();
         viewAdminUserDetail(encodeURIComponent(uid));
-        showAdminToast(nextState ? '💎 VVIP+ Membership granted!' : 'VVIP+ Membership revoked.');
+        showAdminToast(nextState ? '💎 VVIP+ Membership approved & activated!' : (resolvedStatus === 'rejected' ? '❌ VVIP+ UTR rejected.' : 'VVIP+ Membership revoked.'));
       } catch (err) {
         showAdminToast('❌ VVIP update error: ' + err.message);
       }

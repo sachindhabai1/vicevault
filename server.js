@@ -212,6 +212,85 @@ const otpLimiter = rateLimit({
   }
 });
 
+const orderLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: 'Too many order requests from this IP. Please try again after 15 minutes.'
+  }
+});
+
+const trackingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: 'Too many tracking requests from this IP. Please slow down.'
+  }
+});
+
+// Authoritative Server-Side Product Catalog (Never trust client-supplied prices)
+const PRODUCT_CATALOG = {
+  controller: { id: 'controller', name: 'DualSense Pro Controller Skins', price: 699 },
+  console: { id: 'console', name: 'PS5 Console Armor & Full Wraps', price: 1199 },
+  mousepad: { id: 'mousepad', name: 'GTA Inspired Gaming Mouse Pad', price: 499 },
+  locket: { id: 'locket', name: 'GTA 6 Collectible Keychains', price: 399 }
+};
+
+function resolveCatalogProduct(rawItem) {
+  if (!rawItem || typeof rawItem !== 'object') return null;
+  const rawId = String(rawItem.id || rawItem.productId || '').trim().toLowerCase();
+  if (rawId && PRODUCT_CATALOG[rawId]) return PRODUCT_CATALOG[rawId];
+  const rawName = String(rawItem.name || rawItem.title || '').trim().toLowerCase();
+  if (!rawName) return null;
+  if (rawName.includes('dualsense') || rawName.includes('controller')) return PRODUCT_CATALOG.controller;
+  if (rawName.includes('console') || rawName.includes('armor') || rawName.includes('full wraps')) return PRODUCT_CATALOG.console;
+  if (rawName.includes('mouse pad') || rawName.includes('mousepad') || rawName.includes('desk mat')) return PRODUCT_CATALOG.mousepad;
+  if (rawName.includes('keychain') || rawName.includes('locket')) return PRODUCT_CATALOG.locket;
+  return null;
+}
+
+function sanitizeAndValidateUtr(raw) {
+  const clean = String(raw || '').trim().replace(/\s+/g, '').toUpperCase();
+  if (!clean || !/^[A-Z0-9]{12,35}$/.test(clean)) return null;
+  if (/(.)\1{5,}/.test(clean)) return null;
+  const blocked = new Set([
+    '123456789012', '012345678912', '987654321098',
+    '111111111111', '000000000000', 'TEST12345678',
+    'UPI123456789', 'UTR123456789'
+  ]);
+  if (blocked.has(clean)) return null;
+  return clean;
+}
+
+async function verifyBearerUser(req) {
+  if (!auth) {
+    return { ok: false, status: 503, error: 'Authentication service unavailable.' };
+  }
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return { ok: false, status: 401, error: 'Authentication required. Kripya pehle Sign In karein.' };
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) {
+    return { ok: false, status: 401, error: 'Authentication required. Kripya pehle Sign In karein.' };
+  }
+  try {
+    const decoded = await auth.verifyIdToken(idToken);
+    if (!decoded || !decoded.uid) {
+      return { ok: false, status: 401, error: 'Invalid authentication session.' };
+    }
+    return { ok: true, uid: decoded.uid, email: decoded.email ? normalizeEmail(decoded.email) : '' };
+  } catch (err) {
+    return { ok: false, status: 401, error: 'Aapka login session expire ho gaya hai. Kripya dobara Sign In karein.' };
+  }
+}
+
 // -------------------------------------------------------------
 // 6. Helper Functions & 12-Hour Lockout Management
 // -------------------------------------------------------------
@@ -499,6 +578,9 @@ async function getNormalizedUserProfile(uid, authUser = null, fallbackData = {})
     emailVerified: Boolean((authUser && authUser.emailVerified) || docData.emailVerified),
     phoneVerified: Boolean(docData.phoneVerified),
     isVvip: Boolean(docData.isVvip),
+    vvipStatus: Boolean(docData.isVvip)
+      ? 'active'
+      : (docData.vvipStatus === 'pending_verification' || docData.vvipStatus === 'rejected' ? docData.vvipStatus : 'none'),
     vvipTransactionId: docData.vvipTransactionId || '',
     role: docData.role || 'customer',
     joinedDate: joinedDate
@@ -1295,44 +1377,44 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
 });
 
 /**
+ * GET /api/auth/me
+ * Syncs the currently signed-in customer's verified Firestore profile (including VVIP+ status)
+ */
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    if (!db || !auth) {
+      return res.status(503).json({ success: false, error: 'Database service unavailable.' });
+    }
+    const tokenCheck = await verifyBearerUser(req);
+    if (!tokenCheck.ok) {
+      return res.status(tokenCheck.status).json({ success: false, error: tokenCheck.error });
+    }
+    const authUser = await auth.getUser(tokenCheck.uid).catch(() => null);
+    const userProfile = await getNormalizedUserProfile(tokenCheck.uid, authUser);
+    return res.json({ success: true, user: userProfile });
+  } catch (error) {
+    console.error('❌ [Auth Me Error]:', error);
+    return res.status(500).json({ success: false, error: 'Could not load profile.' });
+  }
+});
+
+/**
  * POST /api/user/address, /api/auth/save-address, /api/user/profile
- * Saves delivery address or allowed profile updates to Firestore cleanly
+ * Strictly verifies Firebase ID token (never trusts body uid/email, never modifies isVvip/role)
  */
 app.post(['/api/user/address', '/api/auth/save-address', '/api/user/profile'], async (req, res) => {
   try {
-    if (!db) {
+    if (!db || !auth) {
       return res.status(503).json({ success: false, error: 'Database service unavailable.' });
     }
 
-    const { uid, email, name, username, phone, whatsapp, street, address, landmark, city, state, pincode, altPhone, isVvip } = req.body || {};
-    let targetUid = uid;
-
-    // Verify Firebase ID token if provided to bind caller identity securely
-    const authHeader = req.headers.authorization || '';
-    if (authHeader.startsWith('Bearer ') && auth) {
-      const idToken = authHeader.slice(7).trim();
-      if (idToken) {
-        try {
-          const decoded = await auth.verifyIdToken(idToken);
-          if (decoded && decoded.uid) {
-            targetUid = decoded.uid;
-          }
-        } catch (tokenErr) {
-          return res.status(401).json({ success: false, error: 'Invalid authentication session. Please sign in again.' });
-        }
-      }
+    const tokenCheck = await verifyBearerUser(req);
+    if (!tokenCheck.ok) {
+      return res.status(tokenCheck.status).json({ success: false, error: tokenCheck.error });
     }
+    const targetUid = tokenCheck.uid;
 
-    if (!targetUid && email && auth) {
-      try {
-        const u = await auth.getUserByEmail(normalizeEmail(email));
-        targetUid = u.uid;
-      } catch (e) {}
-    }
-
-    if (!targetUid) {
-      return res.status(400).json({ success: false, error: 'Valid user account zaroori hai.' });
-    }
+    const { name, username, phone, whatsapp, street, address, landmark, city, state, pincode, altPhone } = req.body || {};
 
     const resolvedStreet = typeof street === 'string' && street.trim() ? street.trim() : (typeof address === 'string' ? address.trim() : '');
     const isProfileOnlyUpdate = req.path === '/api/user/profile' && !resolvedStreet && !city && !pincode;
@@ -1346,28 +1428,25 @@ app.post(['/api/user/address', '/api/auth/save-address', '/api/user/profile'], a
     };
 
     if (typeof name === 'string' && name.trim().length >= 2) {
-      updateData.name = name.trim();
-      updateData.username = (typeof username === 'string' && username.trim()) ? username.trim() : name.trim();
+      updateData.name = name.trim().slice(0, 120);
+      updateData.username = (typeof username === 'string' && username.trim()) ? username.trim().slice(0, 60) : updateData.name;
       if (auth) {
         try { await auth.updateUser(targetUid, { displayName: updateData.name }); } catch (e) {}
       }
     }
     if (typeof phone === 'string' && phone.trim()) {
-      updateData.phone = phone.trim();
-      updateData.whatsapp = (typeof whatsapp === 'string' && whatsapp.trim()) ? whatsapp.trim() : phone.trim();
+      updateData.phone = formatIndianPhone(phone.trim());
+      updateData.whatsapp = (typeof whatsapp === 'string' && whatsapp.trim()) ? formatIndianPhone(whatsapp.trim()) : updateData.phone;
     }
     if (resolvedStreet) {
-      updateData.address = resolvedStreet;
-      updateData.street = resolvedStreet;
-      updateData.landmark = typeof landmark === 'string' ? landmark.trim() : '';
-      updateData.city = String(city || '').trim();
-      updateData.state = typeof state === 'string' ? state.trim() : '';
+      updateData.address = resolvedStreet.slice(0, 300);
+      updateData.street = resolvedStreet.slice(0, 300);
+      updateData.landmark = typeof landmark === 'string' ? landmark.trim().slice(0, 150) : '';
+      updateData.city = String(city || '').trim().slice(0, 80);
+      updateData.state = typeof state === 'string' ? state.trim().slice(0, 80) : '';
       updateData.pincode = String(pincode || '').replace(/\D/g, '').slice(0, 6);
-      updateData.altPhone = typeof altPhone === 'string' ? altPhone.trim() : '';
+      updateData.altPhone = typeof altPhone === 'string' ? altPhone.trim().replace(/\D/g, '').slice(0, 10) : '';
       updateData.addressCompleted = true;
-    }
-    if (typeof isVvip === 'boolean') {
-      updateData.isVvip = isVvip;
     }
 
     await db.collection('users').doc(targetUid).set(updateData, { merge: true });
@@ -1390,47 +1469,22 @@ app.post(['/api/user/address', '/api/auth/save-address', '/api/user/profile'], a
 
 /**
  * POST /api/user/vvip/activate
- * Verifies UPI payment UTR/reference and activates lifetime VVIP+ membership on Firestore user account
+ * Strictly requires Firebase ID token + valid 12-digit unique UPI UTR.
+ * Records pass as pending_verification until Store Admin verifies ₹69 credit.
  */
-app.post('/api/user/vvip/activate', async (req, res) => {
+app.post('/api/user/vvip/activate', authLimiter, async (req, res) => {
   try {
     if (!db || !auth) {
       return res.status(503).json({ success: false, error: 'Database ya authentication service abhi uplabdh nahi hai.' });
     }
 
-    const { uid, email, transactionId, source, orderId } = req.body || {};
-    let targetUid = uid ? String(uid).trim() : '';
-
-    const authHeader = req.headers.authorization || '';
-    if (authHeader.startsWith('Bearer ')) {
-      const idToken = authHeader.slice(7).trim();
-      if (idToken) {
-        try {
-          const decoded = await auth.verifyIdToken(idToken);
-          if (decoded && decoded.uid) {
-            targetUid = decoded.uid;
-          }
-        } catch (tokenErr) {
-          return res.status(401).json({ success: false, error: 'Aapka login session expire ho gaya hai. Kripya dobara Sign In karein.' });
-        }
-      }
+    const tokenCheck = await verifyBearerUser(req);
+    if (!tokenCheck.ok) {
+      return res.status(tokenCheck.status).json({ success: false, error: tokenCheck.error });
     }
+    const targetUid = tokenCheck.uid;
 
-    if (!targetUid && email) {
-      try {
-        const u = await auth.getUserByEmail(normalizeEmail(email));
-        targetUid = u.uid;
-      } catch (e) {}
-    }
-
-    if (!targetUid) {
-      return res.status(401).json({ success: false, error: 'VVIP+ Membership lene ke liye pehle apna VIP Account banayein ya Sign In karein.' });
-    }
-
-    const cleanTxId = String(transactionId || '').trim().replace(/\s+/g, '');
-    if (!cleanTxId || cleanTxId.length < 6 || !/^[A-Za-z0-9_-]{6,60}$/.test(cleanTxId)) {
-      return res.status(400).json({ success: false, error: 'Kripya ₹69 payment ka sahi 12-digit UPI UTR / Transaction ID enter karein (minimum 6 characters).' });
-    }
+    const { transactionId, source, orderId } = req.body || {};
 
     let authUser = null;
     try {
@@ -1439,25 +1493,59 @@ app.post('/api/user/vvip/activate', async (req, res) => {
       return res.status(404).json({ success: false, error: 'User account nahi mila. Kripya naya account banayein.' });
     }
 
+    const existingUserSnap = await db.collection('users').doc(targetUid).get();
+    const existingData = existingUserSnap.exists ? (existingUserSnap.data() || {}) : {};
+    if (existingData.isVvip === true) {
+      const normalizedActive = await getNormalizedUserProfile(targetUid, authUser);
+      return res.json({
+        success: true,
+        alreadyActive: true,
+        message: '💎 Aapke account par VVIP+ Lifetime Membership pehle se active hai!',
+        user: normalizedActive
+      });
+    }
+
+    const cleanTxId = sanitizeAndValidateUtr(transactionId);
+    if (!cleanTxId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Kripya ₹69 UPI payment ka valid 12-digit UTR / Reference Number enter karein (fake ya repeated digits valid nahi hain).'
+      });
+    }
+
+    const dupSnap = await db.collection('vvipPasses').where('transactionId', '==', cleanTxId).limit(5).get();
+    let utrUsedByOther = false;
+    dupSnap.forEach(doc => {
+      if (doc.id !== targetUid) utrUsedByOther = true;
+    });
+    if (utrUsedByOther) {
+      return res.status(409).json({
+        success: false,
+        error: 'Yeh UPI UTR / Transaction ID pehle se kisi aur VVIP+ request mein use ho chuki hai. Kripya apni sahi ₹69 payment UTR enter karein.'
+      });
+    }
+
     const vvipUpdate = {
-      isVvip: true,
+      isVvip: false,
+      vvipStatus: 'pending_verification',
       vvipTransactionId: cleanTxId,
-      vvipActivatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      vvipSubmittedAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
 
     await db.collection('users').doc(targetUid).set(vvipUpdate, { merge: true });
     await db.collection('vvipPasses').doc(targetUid).set({
       uid: targetUid,
-      email: authUser.email || (email ? normalizeEmail(email) : ''),
+      email: authUser.email || tokenCheck.email || '',
       name: authUser.displayName || 'VIP Member',
       amount: 69,
       currency: 'INR',
       transactionId: cleanTxId,
       source: String(source || 'standalone').slice(0, 30),
       orderId: orderId ? String(orderId).trim().slice(0, 40) : '',
-      status: 'active',
-      activatedAt: admin.firestore.FieldValue.serverTimestamp()
+      status: 'pending_verification',
+      submittedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
 
     memoryStore.users.set(targetUid, { ...(memoryStore.users.get(targetUid) || {}), ...vvipUpdate });
@@ -1465,12 +1553,13 @@ app.post('/api/user/vvip/activate', async (req, res) => {
 
     return res.json({
       success: true,
-      message: '🎉 VVIP+ Lifetime Membership aapke account me permanently activate ho gayi!',
+      pendingVerification: true,
+      message: '⏳ ₹69 Payment UTR submit ho gaya hai! Store verification (5–15 min) ke baad aapka VVIP+ Pass permanently activate ho jayega.',
       user: normalizedUser
     });
   } catch (error) {
     console.error('❌ [VVIP Activate Error]:', error);
-    return res.status(500).json({ success: false, error: 'VVIP+ activate karne mein samasya aayi. Kripya dobara try karein.' });
+    return res.status(500).json({ success: false, error: 'VVIP+ submit karne mein samasya aayi. Kripya dobara try karein.' });
   }
 });
 
@@ -1502,7 +1591,7 @@ app.get('/api/settings/payment', async (req, res) => {
  * POST /api/orders
  * Store customer order cleanly in Cloud Firestore (matches Admin Dashboard & Storefront Tracking schema)
  */
-app.post('/api/orders', async (req, res) => {
+app.post('/api/orders', orderLimiter, async (req, res) => {
   try {
     if (!db) {
       return res.status(503).json({ success: false, error: 'Database service unavailable.' });
@@ -1522,7 +1611,7 @@ app.post('/api/orders', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Customer aur item details zaroori hain.' });
     }
 
-    let verifiedUid = orderData.userId || orderData.customerUid || null;
+    let verifiedUid = null;
     const authHeader = req.headers.authorization || '';
     if (authHeader.startsWith('Bearer ') && auth) {
       const idToken = authHeader.slice(7).trim();
@@ -1532,6 +1621,82 @@ app.post('/api/orders', async (req, res) => {
           if (decoded && decoded.uid) verifiedUid = decoded.uid;
         } catch (e) {}
       }
+    }
+
+    // Recompute all item prices strictly from authoritative catalog (never trust client price/total)
+    const rawItems = orderData.items.slice(0, 30);
+    const sanitizedItems = [];
+    let cartSubtotal = 0;
+    for (const rawItem of rawItems) {
+      const catalogProd = resolveCatalogProduct(rawItem);
+      if (!catalogProd) {
+        return res.status(400).json({ success: false, error: 'Invalid or unrecognized product in order cart.' });
+      }
+      const qty = Math.floor(Number(rawItem.qty));
+      if (!Number.isFinite(qty) || qty < 1 || qty > 50) {
+        return res.status(400).json({ success: false, error: 'Invalid product quantity in order.' });
+      }
+      const lineImg = String(rawItem.image || rawItem.img || '').trim().slice(0, 300);
+      const lineName = String(rawItem.name || catalogProd.name).trim().slice(0, 140);
+      sanitizedItems.push({
+        id: catalogProd.id,
+        name: lineName,
+        price: catalogProd.price,
+        image: lineImg,
+        qty
+      });
+      cartSubtotal += catalogProd.price * qty;
+    }
+
+    let userIsActiveVvip = false;
+    if (verifiedUid) {
+      try {
+        const userSnap = await db.collection('users').doc(verifiedUid).get();
+        if (userSnap.exists && userSnap.data()?.isVvip === true) {
+          userIsActiveVvip = true;
+        }
+      } catch (e) {}
+    }
+
+    const requestedVvipPass = Number(orderData.vvipPassFee) >= 69;
+    if (!userIsActiveVvip && requestedVvipPass && !verifiedUid) {
+      return res.status(401).json({
+        success: false,
+        error: 'Checkout ke saath ₹69 VVIP+ Lifetime Pass lene ke liye pehle apna VIP Account Sign In karein.'
+      });
+    }
+
+    const vvipFee = (!userIsActiveVvip && requestedVvipPass) ? 69 : 0;
+    const isVvipOrder = userIsActiveVvip || vvipFee >= 69;
+
+    const paymentMethod = String(orderData.paymentMethod || 'Cash on Delivery (COD)').trim().slice(0, 60);
+    const isUpiPayment = paymentMethod === 'UPI / Online';
+
+    let storeUpiDiscount = 20;
+    try {
+      const paySnap = await db.collection('storeSettings').doc('payment').get();
+      if (paySnap.exists) {
+        const d = paySnap.data() || {};
+        if (d.upiDiscount !== undefined) storeUpiDiscount = Math.max(0, Number(d.upiDiscount) || 0);
+      }
+    } catch (e) {}
+
+    const authoritativeUpiDiscount = isUpiPayment ? storeUpiDiscount : 0;
+    const authoritativeVvipDiscount = isVvipOrder ? Math.round(cartSubtotal * 0.10) : 0;
+    const authoritativeSubtotal = cartSubtotal + vvipFee;
+    const authoritativeDiscount = authoritativeVvipDiscount + authoritativeUpiDiscount;
+    const authoritativeTotal = Math.max(1, authoritativeSubtotal - authoritativeDiscount);
+
+    let cleanTxId = String(orderData.transactionId || orderData.utrNumber || 'N/A').trim().slice(0, 80);
+    if (isUpiPayment && cleanTxId !== 'N/A' && !cleanTxId.startsWith('COLLECT-') && !cleanTxId.startsWith('UPI-SCAN-')) {
+      const checkedUtr = sanitizeAndValidateUtr(cleanTxId);
+      if (!checkedUtr) {
+        return res.status(400).json({
+          success: false,
+          error: 'Kripya valid 12-digit UPI UTR / Reference Number enter karein.'
+        });
+      }
+      cleanTxId = checkedUtr;
     }
 
     const sanitizedCustomer = {
@@ -1552,33 +1717,33 @@ app.post('/api/orders', async (req, res) => {
       date: String(orderData.date || orderData.createdAtDisplay || new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })),
       customer: sanitizedCustomer,
       customerEmail: customerEmail,
-      items: orderData.items.slice(0, 30),
-      subtotal: Number(orderData.subtotal) || 0,
-      discount: Number(orderData.discount) || 0,
-      vvipDiscount: Number(orderData.vvipDiscount) || 0,
-      vvipPassFee: Number(orderData.vvipPassFee) || 0,
-      isVvipOrder: Boolean(orderData.isVvipOrder),
-      total: Number(orderData.total) || 0,
-      paymentMethod: String(orderData.paymentMethod || 'Cash on Delivery (COD)').slice(0, 60),
-      transactionId: String(orderData.transactionId || orderData.utrNumber || 'N/A').trim().slice(0, 80),
-      status: String(orderData.status || orderData.orderStatus || 'Pending').slice(0, 50),
-      courier: String(orderData.courier || orderData.trackingCourier || 'Delhivery Express').trim().slice(0, 80),
-      trackingNumber: String(orderData.trackingNumber || ('TRK-' + (orderId.replace(/[^0-9]/g, '') || '900001'))).trim().slice(0, 80),
-      trackingLocation: String(orderData.trackingLocation || 'Order Confirmed in ViceVault inventory. Awaiting store verification & packing.').trim().slice(0, 300),
+      items: sanitizedItems,
+      subtotal: authoritativeSubtotal,
+      discount: authoritativeDiscount,
+      vvipDiscount: authoritativeVvipDiscount,
+      vvipPassFee: vvipFee,
+      isVvipOrder: isVvipOrder,
+      total: authoritativeTotal,
+      paymentMethod: paymentMethod,
+      transactionId: cleanTxId,
+      status: 'Pending',
+      courier: 'Delhivery Express',
+      trackingNumber: 'TRK-' + (orderId.replace(/[^0-9]/g, '') || '900001'),
+      trackingLocation: 'Order Confirmed in ViceVault inventory. Awaiting store verification & packing.',
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
 
     await db.collection('orders').doc(orderId).set(sanitizedOrder, { merge: true });
 
-    // If order included the ₹69 VVIP+ Lifetime Pass upgrade and belongs to a registered user, activate VVIP+ in Firestore
-    if (sanitizedOrder.vvipPassFee >= 69 && verifiedUid) {
+    // Record ₹69 VVIP+ Pass upgrade as pending verification until Store Admin confirms the order/payment
+    if (vvipFee >= 69 && verifiedUid) {
       try {
-        const txRef = sanitizedOrder.transactionId && sanitizedOrder.transactionId !== 'N/A' ? sanitizedOrder.transactionId : orderId;
+        const txRef = cleanTxId && cleanTxId !== 'N/A' ? cleanTxId : orderId;
         await db.collection('users').doc(verifiedUid).set({
-          isVvip: true,
+          vvipStatus: 'pending_verification',
           vvipTransactionId: txRef,
-          vvipActivatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          vvipOrderId: orderId,
           updatedAt: admin.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
         await db.collection('vvipPasses').doc(verifiedUid).set({
@@ -1590,16 +1755,36 @@ app.post('/api/orders', async (req, res) => {
           transactionId: txRef,
           source: 'checkout',
           orderId,
-          status: 'active',
-          activatedAt: admin.firestore.FieldValue.serverTimestamp()
+          status: 'pending_verification',
+          submittedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
-        memoryStore.users.set(verifiedUid, { ...(memoryStore.users.get(verifiedUid) || {}), isVvip: true, vvipTransactionId: txRef });
+        memoryStore.users.set(verifiedUid, {
+          ...(memoryStore.users.get(verifiedUid) || {}),
+          vvipStatus: 'pending_verification',
+          vvipTransactionId: txRef
+        });
       } catch (vvipErr) {
-        console.warn('Order VVIP promotion notice:', vvipErr.message);
+        console.warn('Order VVIP pending notice:', vvipErr.message);
       }
     }
 
-    return res.json({ success: true, message: 'Order successfully saved in Firestore', orderId });
+    return res.json({
+      success: true,
+      message: 'Order successfully saved in Firestore',
+      orderId,
+      order: {
+        orderId,
+        items: sanitizedItems,
+        subtotal: authoritativeSubtotal,
+        discount: authoritativeDiscount,
+        vvipDiscount: authoritativeVvipDiscount,
+        vvipPassFee: vvipFee,
+        isVvipOrder,
+        total: authoritativeTotal,
+        vvipPendingVerification: vvipFee >= 69
+      }
+    });
   } catch (error) {
     console.error('❌ [Order Save Error]:', error);
     return res.status(500).json({ success: false, error: 'Order save karne mein takleef aayi.' });
@@ -1655,7 +1840,7 @@ app.get('/api/user/orders', async (req, res) => {
  * GET /api/orders/:orderId
  * Public order tracking lookup by Order ID (#GTA-XXXXXX)
  */
-app.get('/api/orders/:orderId', async (req, res) => {
+app.get('/api/orders/:orderId', trackingLimiter, async (req, res) => {
   try {
     if (!db) {
       return res.status(503).json({ success: false, error: 'Database service unavailable.' });
@@ -1778,6 +1963,9 @@ app.get('/api/admin/users', requireAdminAuth, async (req, res) => {
         addressCompleted: Boolean(d.addressCompleted || (d.address && d.pincode)),
         emailVerified: d.emailVerified === true,
         isVvip: Boolean(d.isVvip),
+        vvipStatus: Boolean(d.isVvip)
+          ? 'active'
+          : (d.vvipStatus === 'pending_verification' || d.vvipStatus === 'rejected' ? d.vvipStatus : 'none'),
         vvipTransactionId: d.vvipTransactionId || '',
         role: d.role || 'customer',
         createdAt: d.createdAt && d.createdAt.toDate ? d.createdAt.toDate().toISOString() : (d.createdAt || null),
@@ -1793,7 +1981,7 @@ app.get('/api/admin/users', requireAdminAuth, async (req, res) => {
 
 /**
  * PUT /api/admin/users/:uid/vvip
- * Grant or revoke VVIP+ Membership for any customer from Admin Portal
+ * Approve, reject, grant, or revoke VVIP+ Membership from Admin Portal
  */
 app.put('/api/admin/users/:uid/vvip', requireAdminAuth, async (req, res) => {
   try {
@@ -1801,20 +1989,40 @@ app.put('/api/admin/users/:uid/vvip', requireAdminAuth, async (req, res) => {
     const targetUid = decodeURIComponent(String(req.params.uid || '')).trim();
     if (!targetUid) return res.status(400).json({ success: false, error: 'User UID required' });
 
-    const { isVvip, transactionId } = req.body || {};
+    const { isVvip, vvipStatus, transactionId } = req.body || {};
     const nextState = Boolean(isVvip);
+    const nextStatus = nextState
+      ? 'active'
+      : (vvipStatus === 'rejected' ? 'rejected' : 'none');
+
     const updatePayload = {
       isVvip: nextState,
+      vvipStatus: nextStatus,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    };
+    const passUpdate = {
+      status: nextStatus,
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
     if (nextState) {
-      updatePayload.vvipTransactionId = transactionId ? String(transactionId).trim() : 'ADMIN-GRANTED';
+      if (transactionId) {
+        updatePayload.vvipTransactionId = String(transactionId).trim();
+        passUpdate.transactionId = updatePayload.vvipTransactionId;
+      } else {
+        const userSnap = await db.collection('users').doc(targetUid).get();
+        if (!userSnap.exists || !userSnap.data()?.vvipTransactionId) {
+          updatePayload.vvipTransactionId = 'ADMIN-GRANTED';
+          passUpdate.transactionId = 'ADMIN-GRANTED';
+        }
+      }
       updatePayload.vvipActivatedAt = admin.firestore.FieldValue.serverTimestamp();
+      passUpdate.activatedAt = admin.firestore.FieldValue.serverTimestamp();
     }
 
     await db.collection('users').doc(targetUid).set(updatePayload, { merge: true });
+    await db.collection('vvipPasses').doc(targetUid).set(passUpdate, { merge: true });
     memoryStore.users.set(targetUid, { ...(memoryStore.users.get(targetUid) || {}), ...updatePayload });
-    return res.json({ success: true, uid: targetUid, isVvip: nextState });
+    return res.json({ success: true, uid: targetUid, isVvip: nextState, vvipStatus: nextStatus });
   } catch (error) {
     console.error('❌ [Admin User VVIP Toggle Error]:', error);
     return res.status(500).json({ success: false, error: 'Could not update VVIP status' });
@@ -1860,15 +2068,61 @@ app.put('/api/admin/orders/:orderId', requireAdminAuth, async (req, res) => {
     if (!orderId) return res.status(400).json({ success: false, error: 'Order ID required' });
 
     const { status, courier, trackingNumber, trackingLocation, paymentMethod, transactionId } = req.body || {};
+    const ALLOWED_ORDER_STATUSES = new Set(['Pending', 'Confirmed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled']);
     const updatePayload = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
-    if (status !== undefined) updatePayload.status = String(status);
+    if (status !== undefined) {
+      const cleanStatus = String(status).trim();
+      if (!ALLOWED_ORDER_STATUSES.has(cleanStatus)) {
+        return res.status(400).json({ success: false, error: 'Invalid order status.' });
+      }
+      updatePayload.status = cleanStatus;
+    }
     if (courier !== undefined) updatePayload.courier = String(courier);
     if (trackingNumber !== undefined) updatePayload.trackingNumber = String(trackingNumber);
     if (trackingLocation !== undefined) updatePayload.trackingLocation = String(trackingLocation);
     if (paymentMethod !== undefined) updatePayload.paymentMethod = String(paymentMethod);
     if (transactionId !== undefined) updatePayload.transactionId = String(transactionId);
 
+    const existingOrderSnap = await db.collection('orders').doc(orderId).get();
+    const existingOrder = existingOrderSnap.exists ? (existingOrderSnap.data() || {}) : {};
+
     await db.collection('orders').doc(orderId).set(updatePayload, { merge: true });
+
+    // Auto-promote user's VVIP+ pass once Admin confirms/dispatches an order carrying the ₹69 VVIP+ fee
+    const targetUid = existingOrder.userId || existingOrder.customerUid || '';
+    if (Number(existingOrder.vvipPassFee) >= 69 && targetUid && updatePayload.status) {
+      if (['Confirmed', 'Shipped', 'Out for Delivery', 'Delivered'].includes(updatePayload.status)) {
+        const txRef = existingOrder.transactionId && existingOrder.transactionId !== 'N/A' ? existingOrder.transactionId : orderId;
+        await db.collection('users').doc(targetUid).set({
+          isVvip: true,
+          vvipStatus: 'active',
+          vvipTransactionId: txRef,
+          vvipActivatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        await db.collection('vvipPasses').doc(targetUid).set({
+          status: 'active',
+          transactionId: txRef,
+          orderId,
+          activatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      } else if (updatePayload.status === 'Cancelled') {
+        const userSnap = await db.collection('users').doc(targetUid).get();
+        if (!userSnap.exists || userSnap.data()?.isVvip !== true) {
+          await db.collection('users').doc(targetUid).set({
+            isVvip: false,
+            vvipStatus: 'rejected',
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          }, { merge: true });
+          await db.collection('vvipPasses').doc(targetUid).set({
+            status: 'rejected',
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          }, { merge: true });
+        }
+      }
+    }
+
     return res.json({ success: true, orderId, message: 'Order updated' });
   } catch (error) {
     console.error('❌ [Admin Order Update Error]:', error);

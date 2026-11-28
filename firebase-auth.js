@@ -761,6 +761,9 @@
     // 2. Client Firebase SDK Sign-in via Server Custom Token
     if (customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
       try {
+        if (typeof window.firebaseAuth.setPersistence === 'function' && window.firebase?.auth?.Auth?.Persistence) {
+          await window.firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+        }
         await window.firebaseAuth.signInWithCustomToken(customToken);
       } catch (stErr) {
         console.warn('signInWithCustomToken notice:', stErr);
@@ -849,6 +852,9 @@
 
     if (customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
       try {
+        if (typeof window.firebaseAuth.setPersistence === 'function' && window.firebase?.auth?.Auth?.Persistence) {
+          await window.firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+        }
         await window.firebaseAuth.signInWithCustomToken(customToken);
       } catch (stErr) {
         console.warn('signInWithCustomToken notice:', stErr);
@@ -947,6 +953,9 @@
 
       if (customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
         try {
+          if (typeof window.firebaseAuth.setPersistence === 'function' && window.firebase?.auth?.Auth?.Persistence) {
+            await window.firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+          }
           await window.firebaseAuth.signInWithCustomToken(customToken);
         } catch (e) {}
       }
@@ -1141,7 +1150,37 @@
     ensureModals();
   }
 
-  // Global window helpers for inline register form
+  // Global window helpers for inline register form & protected APIs
+  async function getFirebaseIdToken(timeoutMs = 3000) {
+    const authObj = window.firebaseAuth;
+    if (!authObj) return null;
+    if (authObj.currentUser && typeof authObj.currentUser.getIdToken === 'function') {
+      try { return await authObj.currentUser.getIdToken(); } catch (e) {}
+    }
+    if (typeof authObj.onAuthStateChanged !== 'function') return null;
+    return await new Promise(resolve => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try { unsub(); } catch (e) {}
+          resolve(null);
+        }
+      }, timeoutMs);
+      const unsub = authObj.onAuthStateChanged(async u => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { unsub(); } catch (e) {}
+        if (u && typeof u.getIdToken === 'function') {
+          try { resolve(await u.getIdToken()); return; } catch (e) {}
+        }
+        resolve(null);
+      });
+    });
+  }
+
+  window.getFirebaseIdToken = getFirebaseIdToken;
   window.sendOtpFromRegisterForm = sendOtpFromRegisterForm;
   window.verifyOtpFromRegisterForm = verifyOtpFromRegisterForm;
   window.resendOtpFromRegisterForm = resendOtpFromRegisterForm;
@@ -1150,6 +1189,7 @@
   // Export public service API
   window.firebaseAuthService = {
     apiBase: API_BASE,
+    getFirebaseIdToken,
     handleSignUp,
     handleLogin,
     signOut,

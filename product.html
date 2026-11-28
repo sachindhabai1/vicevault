@@ -53,8 +53,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-analytics-compat.js"></script>
-  <script src="firebase-config.js?v=3.1.0"></script>
-  <script src="firebase-auth.js?v=3.1.0"></script>
+  <script src="firebase-config.js?v=3.2.0"></script>
+  <script src="firebase-auth.js?v=3.2.0"></script>
 
         <style>
     /* Mobile Touch & Tap Latency Optimization */
@@ -2000,6 +2000,19 @@
         </button>
       </div>
 
+      <!-- STATE 1B: VVIP+ PAYMENT VERIFICATION PENDING -->
+      <div id="vvipPendingBox" class="hidden apple-glass-inner p-4 rounded-2xl border border-amber-400/45 bg-gradient-to-br from-amber-950/40 via-purple-950/30 to-black/60 space-y-3 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-amber-400/20 border border-amber-400/50 text-amber-300 flex items-center justify-center text-2xl mx-auto shadow-lg animate-pulse">⏳</div>
+        <div>
+          <h4 class="text-sm font-extrabold text-amber-200">₹69 Payment Verification Pending</h4>
+          <p class="text-[11px] text-[#86868b] mt-1" id="vvipPendingAccountLabel">Aapki ₹69 UPI payment UTR verification queue mein hai. Store approval (5–15 min) ke baad 10% VVIP+ Discount permanently unlock ho jayega.</p>
+          <p class="hidden text-[10px] text-amber-300 font-mono mt-1.5" id="vvipPendingTxLabel"></p>
+        </div>
+        <button type="button" onclick="refreshVvipStatusNow()" class="w-full py-2.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 font-bold text-xs cursor-pointer transition-all">
+          🔄 Refresh Verification Status
+        </button>
+      </div>
+
       <!-- STATE 2: NEW / LOGGED-OUT USER ACCOUNT GATE -->
       <div id="vvipAuthGateBox" class="hidden apple-glass-inner p-4 rounded-2xl border border-amber-400/35 bg-gradient-to-br from-amber-500/10 via-purple-950/30 to-black/60 space-y-3">
         <div class="flex items-start gap-2.5">
@@ -2488,6 +2501,33 @@
     const AUTH_USER_KEY = 'vicevault_current_user';
     const ALL_USERS_KEY = 'vicevault_registered_users';
 
+    function escapeHtml(val) {
+      return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function sanitizeOrderIdArg(id) {
+      return String(id || '').replace(/[^A-Za-z0-9_#-]/g, '');
+    }
+
+    async function getAuthBearerHeaders() {
+      const headers = { 'Content-Type': 'application/json' };
+      try {
+        let token = null;
+        if (typeof window.getFirebaseIdToken === 'function') {
+          token = await window.getFirebaseIdToken(3000);
+        } else if (window.firebaseAuth && window.firebaseAuth.currentUser && typeof window.firebaseAuth.currentUser.getIdToken === 'function') {
+          token = await window.firebaseAuth.currentUser.getIdToken();
+        }
+        if (token) headers['Authorization'] = 'Bearer ' + token;
+      } catch (e) {}
+      return headers;
+    }
+
     function getCurrentUser() {
       try {
         const data = localStorage.getItem(AUTH_USER_KEY);
@@ -2500,13 +2540,51 @@
     // ==========================================
     // VVIP+ MEMBERSHIP ENGINE (₹69 - 10% DISCOUNT ON EVERYTHING)
     // ==========================================
-    function isVvipUser() {
+    function getVvipStatus() {
       try {
         const curUser = getCurrentUser();
-        if (curUser && (curUser.isVvip === true || curUser.isVvip === 'true')) return true;
-        if (localStorage.getItem('vicevault_vvip_active') === 'true') return true;
+        if (curUser && (curUser.isVvip === true || curUser.isVvip === 'true')) return 'active';
+        if (curUser && curUser.vvipStatus === 'pending_verification') return 'pending_verification';
+        if (curUser && curUser.vvipStatus === 'rejected') return 'rejected';
       } catch (e) {}
-      return false;
+      return 'none';
+    }
+
+    function isVvipUser() {
+      return getVvipStatus() === 'active';
+    }
+
+    async function syncUserProfileFromServer(silent = true) {
+      try {
+        const headers = await getAuthBearerHeaders();
+        if (!headers['Authorization']) return null;
+        const res = await fetch((window.__AUTH_API_BASE__ || '') + '/api/auth/me', { headers });
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        if (data && data.success && data.user) {
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user));
+          localStorage.setItem('vicevault_vvip_active', data.user.isVvip ? 'true' : 'false');
+          updateNavUserProfile(data.user);
+          updateProfileModalHeader(data.user);
+          if (typeof renderProductPage === 'function') renderProductPage();
+          renderCart();
+          return data.user;
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    async function refreshVvipStatusNow() {
+      const updated = await syncUserProfileFromServer(false);
+      openVvipModal();
+      if (updated && updated.isVvip) {
+        if (typeof triggerFireworksCelebration === 'function') triggerFireworksCelebration();
+        showToast('🎉 Congratulations! Aapka VVIP+ Pass verify aur activate ho gaya hai!');
+      } else if (updated && updated.vvipStatus === 'rejected') {
+        showToast('❌ UTR verify nahi ho saki. Valid ₹69 UTR dubara submit karein.');
+      } else {
+        showToast('⏳ Payment abhi Store Admin verification queue mein hai.');
+      }
     }
 
     function startNewUserVvipAuth(mode = 'register') {
@@ -2531,8 +2609,10 @@
       if (!modal) return;
 
       const curUser = getCurrentUser();
-      const isVvip = isVvipUser();
+      const vvipStatus = getVvipStatus();
+      const isVvip = vvipStatus === 'active';
       const alreadyBox = document.getElementById('vvipAlreadyActiveBox');
+      const pendingBox = document.getElementById('vvipPendingBox');
       const authGateBox = document.getElementById('vvipAuthGateBox');
       const paymentBox = document.getElementById('vvipPaymentBox');
       const errEl = document.getElementById('vvipActivateError');
@@ -2541,6 +2621,7 @@
 
       if (isVvip) {
         if (alreadyBox) alreadyBox.classList.remove('hidden');
+        if (pendingBox) pendingBox.classList.add('hidden');
         if (authGateBox) authGateBox.classList.add('hidden');
         if (paymentBox) paymentBox.classList.add('hidden');
         const activeAcctEl = document.getElementById('vvipActiveAccountLabel');
@@ -2558,16 +2639,37 @@
         }
       } else if (!curUser) {
         if (alreadyBox) alreadyBox.classList.add('hidden');
+        if (pendingBox) pendingBox.classList.add('hidden');
         if (authGateBox) authGateBox.classList.remove('hidden');
         if (paymentBox) paymentBox.classList.add('hidden');
+      } else if (vvipStatus === 'pending_verification') {
+        if (alreadyBox) alreadyBox.classList.add('hidden');
+        if (pendingBox) pendingBox.classList.remove('hidden');
+        if (authGateBox) authGateBox.classList.add('hidden');
+        if (paymentBox) paymentBox.classList.add('hidden');
+        const pendTxEl = document.getElementById('vvipPendingTxLabel');
+        if (pendTxEl) {
+          if (curUser.vvipTransactionId) {
+            pendTxEl.textContent = `Submitted UTR: ${curUser.vvipTransactionId}`;
+            pendTxEl.classList.remove('hidden');
+          } else {
+            pendTxEl.classList.add('hidden');
+          }
+        }
       } else {
         if (alreadyBox) alreadyBox.classList.add('hidden');
+        if (pendingBox) pendingBox.classList.add('hidden');
         if (authGateBox) authGateBox.classList.add('hidden');
         if (paymentBox) paymentBox.classList.remove('hidden');
 
+        if (vvipStatus === 'rejected' && errEl) {
+          errEl.textContent = '⚠️ Pichhli UTR verify nahi ho saki. Kripya ₹69 payment ka valid 12-digit UTR enter karein.';
+          errEl.classList.remove('hidden');
+        }
+
         const acctBadge = document.getElementById('vvipAccountBadge');
         if (acctBadge) {
-          acctBadge.innerHTML = `<span class="text-emerald-400 font-semibold">✓ Account: ${curUser.name || curUser.email}</span>`;
+          acctBadge.innerHTML = `<span class="text-emerald-400 font-semibold">✓ Account: ${escapeHtml(curUser.name || curUser.email)}</span>`;
         }
 
         const settings = typeof getStorePaymentSettings === 'function' ? getStorePaymentSettings() : {};
@@ -2614,9 +2716,9 @@
       const btn = document.getElementById('btnActivateVvip');
       const btnText = document.getElementById('btnActivateVvipText');
 
-      const txId = utrInput ? utrInput.value.trim().replace(/\s+/g, '') : '';
-      if (!txId || txId.length < 6 || !/^[A-Za-z0-9_-]{6,60}$/.test(txId)) {
-        const msg = 'Kripya ₹69 UPI payment ka sahi 12-digit UTR / Transaction ID dalein (min 6 letters/digits).';
+      const txId = utrInput ? utrInput.value.trim().replace(/\s+/g, '').toUpperCase() : '';
+      if (!txId || !/^[A-Z0-9]{12,35}$/.test(txId) || /(.)\1{5,}/.test(txId)) {
+        const msg = 'Kripya ₹69 UPI payment ka valid 12-digit UTR / Reference ID dalein.';
         if (errEl) {
           errEl.textContent = '❌ ' + msg;
           errEl.classList.remove('hidden');
@@ -2628,41 +2730,35 @@
 
       if (errEl) errEl.classList.add('hidden');
       if (btn) btn.disabled = true;
-      if (btnText) btnText.textContent = 'Activating VVIP+ Pass...';
+      if (btnText) btnText.textContent = 'Submitting UTR for Verification...';
 
       try {
-        const apiEndpoint = (window.__AUTH_API_BASE__ || '') + '/api/user/vvip/activate';
-        const headers = { 'Content-Type': 'application/json' };
-        try {
-          const fbUser = window.firebaseAuth ? window.firebaseAuth.currentUser : null;
-          if (fbUser && typeof fbUser.getIdToken === 'function') {
-            const token = await fbUser.getIdToken();
-            if (token) headers['Authorization'] = 'Bearer ' + token;
-          }
-        } catch (e) {}
+        const headers = await getAuthBearerHeaders();
+        if (!headers['Authorization']) {
+          throw new Error('Login session verify nahi ho saka. Kripya dubara Sign In karein.');
+        }
 
+        const apiEndpoint = (window.__AUTH_API_BASE__ || '') + '/api/user/vvip/activate';
         const resp = await fetch(apiEndpoint, {
           method: 'POST',
           headers,
           body: JSON.stringify({
-            uid: curUser.uid || curUser.id,
-            email: curUser.email || '',
             transactionId: txId,
             source: 'standalone'
           })
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.success) {
-          throw new Error(data.error || 'VVIP+ activate karne mein samasya aayi.');
+          throw new Error(data.error || 'VVIP+ submit karne mein samasya aayi.');
         }
 
-        curUser = { ...curUser, ...(data.user || {}), isVvip: true, vvipTransactionId: txId };
-        localStorage.setItem('vicevault_vvip_active', 'true');
+        curUser = { ...curUser, ...(data.user || {}), vvipTransactionId: txId };
+        localStorage.setItem('vicevault_vvip_active', curUser.isVvip ? 'true' : 'false');
         localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
         updateNavUserProfile(curUser);
         updateProfileModalHeader(curUser);
 
-        if (typeof triggerFireworksCelebration === 'function') {
+        if (curUser.isVvip && typeof triggerFireworksCelebration === 'function') {
           triggerFireworksCelebration();
         }
         renderCart();
@@ -2675,10 +2771,10 @@
           togglePaymentMethod(currentMethod);
         }
 
-        closeVvipModal();
-        showToast('🎉 Mubarak ho! Aapka VVIP+ Pass permanently activate ho gaya! Sabhi products aur orders par flat 10% extra discount unlock ho gaya hai.');
+        openVvipModal();
+        showToast(data.message || '⏳ ₹69 Payment UTR submit ho gaya hai! Verification ke baad VVIP+ activate hoga.');
       } catch (err) {
-        const msg = err.message || 'VVIP+ activate nahi ho saka.';
+        const msg = err.message || 'VVIP+ submit nahi ho saka.';
         if (errEl) {
           errEl.textContent = '❌ ' + msg;
           errEl.classList.remove('hidden');
@@ -3390,13 +3486,15 @@
         const itemRow = document.createElement('div');
         itemRow.className = 'flex items-center gap-3 apple-glass-inner p-3 rounded-2xl';
         const itemEffPrice = isVvip ? Math.round(item.price * 0.90) : item.price;
+        const safeImg = escapeHtml(item.image || '');
+        const safeName = escapeHtml(item.name || '');
         itemRow.innerHTML = `
-          <img src="${item.image}" alt="${item.name}" class="w-12 h-12 rounded-xl object-contain bg-black/40 flex-shrink-0 p-1">
+          <img src="${safeImg}" alt="${safeName}" class="w-12 h-12 rounded-xl object-contain bg-black/40 flex-shrink-0 p-1">
           <div class="flex-1 min-w-0">
-            <h4 class="text-xs font-semibold text-white truncate">${item.name}</h4>
+            <h4 class="text-xs font-semibold text-white truncate">${safeName}</h4>
             <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
               <span class="text-xs font-bold ${isVvip ? 'text-amber-300' : 'text-[#F0D9B5]'}">₹${itemEffPrice}</span>
-              ${isVvip ? `<span class="text-[10px] text-[#86868b] line-through font-normal">₹${item.price}</span><span class="text-[9px] font-black text-amber-300 bg-amber-400/20 border border-amber-400/30 px-1 py-0.2 rounded">10% OFF</span>` : ''}
+              ${isVvip ? `<span class="text-[10px] text-[#86868b] line-through font-normal">₹${Number(item.price) || 0}</span><span class="text-[9px] font-black text-amber-300 bg-amber-400/20 border border-amber-400/30 px-1 py-0.2 rounded">10% OFF</span>` : ''}
             </div>
           </div>
           <div class="flex items-center gap-2 apple-glass-pill px-2.5 py-1 rounded-full text-xs">
@@ -3582,6 +3680,14 @@
     let checkoutAddVvipActive = false;
 
     function onCheckoutVvipCheckboxToggled(checked) {
+      if (checked && !getCurrentUser()) {
+        const cb = document.getElementById('checkoutAddVvipCheckbox');
+        if (cb) cb.checked = false;
+        checkoutAddVvipActive = false;
+        showToast('VVIP+ Pass checkout ke saath add karne ke liye pehle Sign In karein!');
+        if (typeof openAuthModal === 'function') openAuthModal('login');
+        return;
+      }
       checkoutAddVvipActive = !!checked;
       const currentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'UPI / Online';
       togglePaymentMethod(currentMethod);
@@ -3702,17 +3808,19 @@
       cart.forEach((item, index) => {
         const div = document.createElement('div');
         div.className = 'flex items-center justify-between gap-3 apple-glass-inner p-2.5 rounded-xl';
+        const safeImg = escapeHtml(item.image || '');
+        const safeName = escapeHtml(item.name || '');
         div.innerHTML = `
           <div class="flex items-center gap-2.5 min-w-0">
-            <img src="${item.image}" alt="${item.name}" class="w-10 h-10 rounded-lg object-contain bg-black/40 p-1 flex-shrink-0 border border-white/[0.06]">
+            <img src="${safeImg}" alt="${safeName}" class="w-10 h-10 rounded-lg object-contain bg-black/40 p-1 flex-shrink-0 border border-white/[0.06]">
             <div class="min-w-0">
-              <p class="text-xs font-semibold text-white truncate max-w-[170px] sm:max-w-[210px]">${item.name}</p>
-              <p class="text-[11px] text-[#F0D9B5]">₹${item.price} each</p>
+              <p class="text-xs font-semibold text-white truncate max-w-[170px] sm:max-w-[210px]">${safeName}</p>
+              <p class="text-[11px] text-[#F0D9B5]">₹${Number(item.price) || 0} each</p>
             </div>
           </div>
           <div class="flex items-center gap-2 apple-glass-pill px-2 py-1 rounded-lg text-xs">
             <button type="button" onclick="changeCheckoutItemQty(${index}, -1)" class="text-[#86868b] hover:text-white px-1.5 font-bold text-sm">-</button>
-            <span class="text-white font-semibold">${item.qty}</span>
+            <span class="text-white font-semibold">${Number(item.qty) || 1}</span>
             <button type="button" onclick="changeCheckoutItemQty(${index}, 1)" class="text-[#86868b] hover:text-white px-1.5 font-bold text-sm">+</button>
           </div>
         `;
@@ -3813,7 +3921,7 @@
             <div class="flex items-center justify-between p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs">
               <span class="flex items-center gap-1.5 font-medium truncate">
                 <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
-                <span class="truncate">Logged in as <b>${curUser.name || 'VIP Member'}</b> (${curUser.phone || curUser.email || ''})</span>
+                <span class="truncate">Logged in as <b>${escapeHtml(curUser.name || 'VIP Member')}</b> (${escapeHtml(curUser.phone || curUser.email || '')})</span>
               </span>
               <span class="text-[10px] bg-emerald-500/20 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider flex-shrink-0">1-Click Autofill</span>
             </div>
@@ -3918,37 +4026,18 @@
         }
       }
 
-      if (checkoutAddVvipActive) {
-        try {
-          localStorage.setItem('vicevault_vvip_active', 'true');
-        } catch (e) {}
-        checkoutAddVvipActive = false;
-      }
-
+      const addingVvipAtCheckout = !isVvipUser() && checkoutAddVvipActive;
       const orderId = '#GTA-' + Math.floor(100000 + Math.random() * 900000);
       const custEmailEl = document.getElementById('custEmail');
       const custEmailVal = custEmailEl ? custEmailEl.value.trim() : '';
-      
       let curUser = getCurrentUser();
-      try {
-        if (curUser) {
-          if (isVvip) curUser.isVvip = true;
-          if (vvipFee >= 69) curUser.vvipTransactionId = transactionId !== 'N/A' ? transactionId : orderId;
-          if (custEmailVal && isValidEmailFormat(custEmailVal)) curUser.email = custEmailVal;
-          curUser.address = document.getElementById('custAddress').value.trim();
-          curUser.pincode = document.getElementById('custPincode').value.trim();
-          curUser.city = document.getElementById('custCity').value.trim();
-          curUser.state = document.getElementById('custState').value.trim();
-          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
-          if (vvipFee >= 69) {
-            updateNavUserProfile(curUser);
-            updateProfileModalHeader(curUser);
-          }
-        }
-        if (vvipFee >= 69 && typeof renderProductPage === 'function') {
-          renderProductPage();
-        }
-      } catch (e) {}
+
+      const orderHeaders = await getAuthBearerHeaders();
+      if (addingVvipAtCheckout && !orderHeaders['Authorization']) {
+        showToast('Checkout ke saath VVIP+ Pass lene ke liye pehle Sign In karein.');
+        if (typeof openAuthModal === 'function') openAuthModal('login');
+        return;
+      }
 
       const newOrder = {
         orderId: orderId,
@@ -3978,30 +4067,72 @@
         trackingLocation: 'Order Confirmed in ViceVault inventory. Awaiting store verification & packing.'
       };
 
+      const submitBtn = document.getElementById('orderSubmitBtn');
+      const origSubmitHtml = submitBtn ? submitBtn.innerHTML : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span>⏳ Placing Order Securely...</span>';
+      }
+
       try {
+        const apiEndpoint = (window.__AUTH_API_BASE__ || '') + '/api/orders';
+        const resp = await fetch(apiEndpoint, {
+          method: 'POST',
+          headers: orderHeaders,
+          body: JSON.stringify(newOrder)
+        });
+        const respData = await resp.json().catch(() => ({}));
+        if (!resp.ok || !respData.success) {
+          showToast('❌ ' + (respData.error || 'Order submit nahi ho saka. Kripya details check karein.'));
+          return;
+        }
+        if (respData.order) {
+          newOrder.subtotal = respData.order.subtotal;
+          newOrder.discount = respData.order.discount;
+          newOrder.vvipDiscount = respData.order.vvipDiscount;
+          newOrder.vvipPassFee = respData.order.vvipPassFee;
+          newOrder.isVvipOrder = respData.order.isVvipOrder;
+          newOrder.total = respData.order.total;
+          finalTotal = respData.order.total;
+        }
+
+        if (checkoutAddVvipActive) {
+          checkoutAddVvipActive = false;
+        }
+
+        try {
+          if (curUser) {
+            if (vvipFee >= 69 && !isVvipUser()) {
+              curUser.vvipStatus = 'pending_verification';
+              curUser.vvipTransactionId = transactionId !== 'N/A' ? transactionId : orderId;
+            }
+            if (custEmailVal && isValidEmailFormat(custEmailVal)) curUser.email = custEmailVal;
+            curUser.address = document.getElementById('custAddress').value.trim();
+            curUser.pincode = document.getElementById('custPincode').value.trim();
+            curUser.city = document.getElementById('custCity').value.trim();
+            curUser.state = document.getElementById('custState').value.trim();
+            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
+            if (vvipFee >= 69) {
+              updateNavUserProfile(curUser);
+              updateProfileModalHeader(curUser);
+            }
+          }
+        } catch (e) {}
+
         const orders = sanitizeStoredOrders();
         orders.unshift(newOrder);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
         localStorage.setItem('gta_last_order_id', orderId);
         updateUserOrdersBadge();
-
-        // Sync Order securely through Production Backend API to Cloud Firestore
-        const apiEndpoint = (window.__AUTH_API_BASE__ || '') + '/api/orders';
-        const orderHeaders = { 'Content-Type': 'application/json' };
-        try {
-          const fbUser = window.firebaseAuth ? window.firebaseAuth.currentUser : null;
-          if (fbUser && typeof fbUser.getIdToken === 'function') {
-            const idToken = await fbUser.getIdToken();
-            if (idToken) orderHeaders['Authorization'] = 'Bearer ' + idToken;
-          }
-        } catch (e) {}
-        fetch(apiEndpoint, {
-          method: 'POST',
-          headers: orderHeaders,
-          body: JSON.stringify(newOrder)
-        }).catch(err => console.warn('Order backend sync notice:', err));
       } catch (err) {
-        console.error('Storage error:', err);
+        console.error('Order submit error:', err);
+        showToast('❌ Network error: Order submit nahi ho saka. Dubara try karein.');
+        return;
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = origSubmitHtml;
+        }
       }
 
       cart = [];
@@ -4153,10 +4284,12 @@
       ordersList.forEach(order => {
         const isSelected = (order.orderId === selectedOrderId);
         const orderId = order.orderId || '#GTA-000000';
+        const safeOid = escapeHtml(orderId);
+        const safeOidArg = sanitizeOrderIdArg(orderId);
         const status = order.status || 'Pending';
-        const total = order.total || 0;
+        const total = Number(order.total) || 0;
         const items = order.items || [];
-        const itemsPreview = items.map(it => `${it.qty || 1}x ${it.name}`).join(', ');
+        const itemsPreview = items.map(it => `${Number(it.qty) || 1}x ${escapeHtml(it.name)}`).join(', ');
 
         let badgeClass = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
         if (status === 'Confirmed') badgeClass = 'bg-blue-500/15 text-blue-300 border-blue-500/30';
@@ -4166,14 +4299,14 @@
         else if (status === 'Cancelled') badgeClass = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
 
         html += `
-          <button type="button" onclick="selectOrderToTrack('${orderId}', 0)" class="text-left p-3 rounded-2xl border transition-all flex flex-col justify-between gap-1.5 cursor-pointer ${isSelected ? 'bg-gradient-to-r from-[#F0D9B5]/20 via-[#1A1A1F] to-[#F0D9B5]/10 border-[#F0D9B5] shadow-lg shadow-[#F0D9B5]/15 ring-1 ring-[#F0D9B5]/50' : 'bg-black/50 border-white/[0.08] hover:border-white/[0.2] hover:bg-white/[0.04]'}">
+          <button type="button" onclick="selectOrderToTrack('${safeOidArg}', 0)" class="text-left p-3 rounded-2xl border transition-all flex flex-col justify-between gap-1.5 cursor-pointer ${isSelected ? 'bg-gradient-to-r from-[#F0D9B5]/20 via-[#1A1A1F] to-[#F0D9B5]/10 border-[#F0D9B5] shadow-lg shadow-[#F0D9B5]/15 ring-1 ring-[#F0D9B5]/50' : 'bg-black/50 border-white/[0.08] hover:border-white/[0.2] hover:bg-white/[0.04]'}">
             <div class="flex items-center justify-between w-full">
               <div class="flex items-center gap-1.5">
-                <span class="font-mono font-bold text-xs ${isSelected ? 'text-[#F0D9B5]' : 'text-white'}">${orderId}</span>
+                <span class="font-mono font-bold text-xs ${isSelected ? 'text-[#F0D9B5]' : 'text-white'}">${safeOid}</span>
                 ${isSelected ? '<span class="text-[8px] font-bold uppercase tracking-wider text-black bg-[#F0D9B5] px-1.5 py-0.2 rounded font-sans">Active</span>' : ''}
               </div>
               <span class="text-[9px] font-semibold px-2 py-0.5 rounded-full border ${badgeClass}">
-                ${status}
+                ${escapeHtml(status)}
               </span>
             </div>
             <div class="flex items-center justify-between text-[11px] text-[#86868b] w-full pt-1 border-t border-white/[0.04]">
@@ -4432,27 +4565,28 @@
       items.forEach((item, idx) => {
         const isSelected = idx === selectedIdx;
         const profile = getProductTrackingProfile(order, item, idx);
-        const itemImg = item.image || item.img || 'images/controller_venom.jpg';
-        const itemQty = item.qty || 1;
-        const itemPrice = item.price || 0;
+        const itemImg = escapeHtml(item.image || item.img || 'images/controller_venom.jpg');
+        const safeItemName = escapeHtml(item.name || 'Gaming Item');
+        const itemQty = Number(item.qty) || 1;
+        const itemPrice = Number(item.price) || 0;
         const subtotal = itemQty * itemPrice;
 
         html += `
           <button type="button" onclick="selectProductToTrack(${idx})" class="w-full text-left p-3 rounded-2xl transition-all duration-200 border flex items-center justify-between gap-3 ${isSelected ? 'bg-gradient-to-r from-[#F0D9B5]/20 via-black/50 to-[#F0D9B5]/10 border-[#F0D9B5] shadow-[0_0_15px_rgba(240,217,181,0.2)] ring-1 ring-[#F0D9B5]/40' : 'bg-black/35 border-white/[0.08] hover:bg-white/[0.06] hover:border-white/[0.2]'}">
             <div class="flex items-center gap-3 min-w-0 flex-1">
               <div class="relative shrink-0">
-                <img src="${itemImg}" alt="${item.name || 'Product'}" class="w-12 h-12 rounded-xl object-contain bg-black/60 border ${isSelected ? 'border-[#F0D9B5]' : 'border-white/[0.1]'} p-1">
+                <img src="${itemImg}" alt="${safeItemName}" class="w-12 h-12 rounded-xl object-contain bg-black/60 border ${isSelected ? 'border-[#F0D9B5]' : 'border-white/[0.1]'} p-1">
                 ${isSelected ? '<span class="absolute -top-1 -right-1 w-3 h-3 bg-[#30d158] rounded-full border-2 border-black animate-ping"></span><span class="absolute -top-1 -right-1 w-3 h-3 bg-[#30d158] rounded-full border-2 border-black"></span>' : ''}
               </div>
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
-                  <p class="font-semibold text-xs text-white truncate">${item.name || 'Gaming Item'}</p>
+                  <p class="font-semibold text-xs text-white truncate">${safeItemName}</p>
                   ${isSelected ? '<span class="shrink-0 text-[9px] font-bold text-[#F0D9B5] bg-[#F0D9B5]/20 border border-[#F0D9B5]/40 px-2 py-0.5 rounded-full">Tracking Active</span>' : ''}
                 </div>
                 <p class="text-[10px] text-[#86868b] mt-0.5">Qty: <strong class="text-white">${itemQty}</strong> × ₹${itemPrice} • Package #${idx + 1}</p>
                 <div class="flex flex-wrap items-center gap-1.5 mt-1">
-                  <span class="text-[9px] font-mono text-[#F0D9B5] bg-black/40 px-1.5 py-0.5 rounded border border-white/[0.06]">${profile.awb}</span>
-                  <span class="text-[9px] font-medium px-2 py-0.5 rounded-full ${profile.badgeClass}">${profile.status}</span>
+                  <span class="text-[9px] font-mono text-[#F0D9B5] bg-black/40 px-1.5 py-0.5 rounded border border-white/[0.06]">${escapeHtml(profile.awb)}</span>
+                  <span class="text-[9px] font-medium px-2 py-0.5 rounded-full ${profile.badgeClass}">${escapeHtml(profile.status)}</span>
                 </div>
               </div>
             </div>
@@ -5089,13 +5223,18 @@
     }
 
     function updateNavVvipBadgeState() {
-      const isVvip = isVvipUser();
+      const vStatus = getVvipStatus();
+      const isVvip = vStatus === 'active';
+      const isPending = vStatus === 'pending_verification';
       const navVvipBtn = document.getElementById('navVvipBtn');
       const navVvipText = document.getElementById('navVvipBtnText');
       if (navVvipBtn && navVvipText) {
         if (isVvip) {
           navVvipText.textContent = 'VVIP+ Active';
           navVvipBtn.className = 'flex items-center gap-1 text-[11px] font-black text-amber-200 bg-gradient-to-r from-purple-950/90 via-amber-900/60 to-purple-950/90 border border-amber-400/70 py-1.5 px-2.5 sm:px-3 rounded-full shadow-md shadow-amber-500/20 transition-all hover:scale-105 cursor-pointer';
+        } else if (isPending) {
+          navVvipText.textContent = 'VVIP+ Pending';
+          navVvipBtn.className = 'flex items-center gap-1 text-[11px] font-extrabold text-amber-300 bg-amber-500/15 border border-amber-400/60 py-1.5 px-2.5 sm:px-3 rounded-full shadow-sm animate-pulse transition-all hover:scale-105 cursor-pointer';
         } else {
           navVvipText.textContent = 'VVIP+ ₹69';
           navVvipBtn.className = 'flex items-center gap-1 text-[11px] font-extrabold text-amber-200 bg-gradient-to-r from-amber-500/20 via-purple-600/25 to-amber-500/20 hover:from-amber-500/35 hover:to-purple-600/40 border border-amber-400/50 hover:border-amber-300 py-1.5 px-2.5 sm:px-3 rounded-full shadow-sm transition-all hover:scale-105 active:scale-95 cursor-pointer';
@@ -5107,6 +5246,9 @@
         if (isVvip) {
           tierBadge.textContent = '💎 VVIP+ ELITE';
           tierBadge.className = 'inline-block mt-0.5 text-[9px] font-black text-amber-200 bg-gradient-to-r from-purple-950 to-amber-900 px-2 py-0.5 rounded border border-amber-400/60';
+        } else if (isPending) {
+          tierBadge.textContent = '⏳ VVIP+ Pending';
+          tierBadge.className = 'inline-block mt-0.5 text-[9px] font-bold text-amber-300 bg-amber-500/15 px-1.5 py-0.2 rounded border border-amber-400/50';
         } else {
           tierBadge.textContent = 'VIP Member';
           tierBadge.className = 'inline-block mt-0.5 text-[9px] font-bold text-[#F0D9B5] bg-[#F0D9B5]/10 px-1.5 py-0.2 rounded border border-[#F0D9B5]/30';
@@ -5666,25 +5808,17 @@
       }
 
       try {
-        const targetUid = user.uid || user.id || (window.firebaseAuth && window.firebaseAuth.currentUser ? window.firebaseAuth.currentUser.uid : '');
-
         // Save delivery address securely via Production Backend API
         const apiEndpoint = (window.__AUTH_API_BASE__ || '') + '/api/user/address';
-        const reqHeaders = { 'Content-Type': 'application/json' };
-        try {
-          const fbUser = window.firebaseAuth ? window.firebaseAuth.currentUser : null;
-          if (fbUser && typeof fbUser.getIdToken === 'function') {
-            const idToken = await fbUser.getIdToken();
-            if (idToken) reqHeaders['Authorization'] = 'Bearer ' + idToken;
-          }
-        } catch (e) {}
+        const reqHeaders = await getAuthBearerHeaders();
+        if (!reqHeaders['Authorization']) {
+          throw new Error('Login session expire ho gaya hai. Kripya dubara Sign In karein.');
+        }
 
         const addrResp = await fetch(apiEndpoint, {
           method: 'POST',
           headers: reqHeaders,
           body: JSON.stringify({
-            uid: targetUid,
-            email: user.email || '',
             street, landmark, city, state, pincode, altPhone
           })
         });
@@ -6104,6 +6238,8 @@
       }
 
       // VVIP+ Badges in Profile Modal
+      const vvipStatus = getVvipStatus();
+      const vvipPending = vvipStatus === 'pending_verification';
       const vvipArea = document.getElementById('profileVvipOptionArea');
       if (vvipArea) {
         if (isVvip) {
@@ -6112,6 +6248,13 @@
               <i data-lucide="gem" class="w-3 h-3 text-amber-300 fill-amber-300"></i>
               <span>💎 VVIP+ MEMBER</span>
             </span>
+          `;
+        } else if (vvipPending) {
+          vvipArea.innerHTML = `
+            <button type="button" onclick="openVvipModal()" class="text-[9px] font-black text-amber-300 bg-amber-500/15 border border-amber-400/60 px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1.5 cursor-pointer animate-pulse">
+              <i data-lucide="clock" class="w-2.5 h-2.5 text-amber-300"></i>
+              <span>⏳ VVIP+ Verification Pending</span>
+            </button>
           `;
         } else {
           vvipArea.innerHTML = `
@@ -6136,6 +6279,19 @@
                 </div>
               </div>
               <span class="text-[9px] font-black text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-500/30 shrink-0">10% OFF ACTIVE</span>
+            </div>
+          `;
+        } else if (vvipPending) {
+          vvipBannerArea.innerHTML = `
+            <div onclick="openVvipModal()" class="flex items-center justify-between p-3 rounded-2xl bg-amber-500/10 border border-amber-400/45 transition-all cursor-pointer shadow-sm">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 text-sm animate-pulse">⏳</div>
+                <div class="min-w-0">
+                  <p class="text-xs font-bold text-amber-200">₹69 VVIP+ Payment Verification Pending</p>
+                  <p class="text-[10px] text-[#86868b] truncate">UTR: ${escapeHtml(user.vvipTransactionId || 'Submitted')} • Store Admin verify karte hi 10% OFF chalu hoga.</p>
+                </div>
+              </div>
+              <span class="text-[9px] font-black text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full border border-amber-400/40 shrink-0">PENDING</span>
             </div>
           `;
         } else {
@@ -6301,23 +6457,17 @@
       curUser.addressCompleted = Boolean(address && pincode);
 
       try {
-        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
         const apiEndpoint = (window.__AUTH_API_BASE__ || '') + '/api/user/profile';
-        const headers = { 'Content-Type': 'application/json' };
-        try {
-          const fbUser = window.firebaseAuth ? window.firebaseAuth.currentUser : null;
-          if (fbUser && typeof fbUser.getIdToken === 'function') {
-            const idToken = await fbUser.getIdToken();
-            if (idToken) headers['Authorization'] = 'Bearer ' + idToken;
-          }
-        } catch (errToken) {}
+        const headers = await getAuthBearerHeaders();
+        if (!headers['Authorization']) {
+          showToast('❌ Session expire ho gaya hai. Kripya dubara Sign In karein.');
+          return;
+        }
 
-        await fetch(apiEndpoint, {
+        const resp = await fetch(apiEndpoint, {
           method: 'POST',
           headers,
           body: JSON.stringify({
-            uid: curUser.uid || curUser.id,
-            email: curUser.email,
             name,
             phone: '+91' + phone,
             street: address,
@@ -6325,9 +6475,18 @@
             state,
             pincode
           })
-        }).catch(() => {});
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) {
+          showToast('❌ ' + (data.error || 'Profile save nahi ho saka.'));
+          return;
+        }
+        if (data.user) curUser = { ...curUser, ...data.user };
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
       } catch (err) {
         console.error('Save profile error:', err);
+        showToast('❌ Profile update error.');
+        return;
       }
 
       updateNavUserProfile(curUser);
@@ -6405,9 +6564,11 @@
       let html = '';
       orders.forEach(order => {
         const orderId = order.orderId || '#GTA-000000';
+        const safeOid = escapeHtml(orderId);
+        const safeOidArg = sanitizeOrderIdArg(orderId);
         const dateStr = order.date || 'Recently';
         const status = order.status || 'Pending';
-        const total = order.total || 0;
+        const total = Number(order.total) || 0;
         const paymentMethod = order.paymentMethod || 'COD';
         const customer = order.customer || {};
         const items = order.items || [];
@@ -6427,19 +6588,20 @@
 
         let itemsHtml = '';
         items.forEach((it, itIdx) => {
-          const img = it.image || it.img || 'https://images.unsplash.com/photo-1600080972464-8e5f35f63d08?auto=format&fit=crop&w=300&q=80';
-          const itQty = it.qty || 1;
-          const itPrice = it.price || 0;
+          const img = escapeHtml(it.image || it.img || 'https://images.unsplash.com/photo-1600080972464-8e5f35f63d08?auto=format&fit=crop&w=300&q=80');
+          const safeItName = escapeHtml(it.name || 'Gaming Item');
+          const itQty = Number(it.qty) || 1;
+          const itPrice = Number(it.price) || 0;
           itemsHtml += `
             <div class="flex items-center justify-between gap-2.5 py-2 border-b border-white/[0.04] last:border-0">
               <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                <img src="${img}" alt="${it.name || 'Product'}" class="w-10 h-10 object-contain rounded-lg bg-black/40 p-1 border border-white/[0.06] shrink-0">
+                <img src="${img}" alt="${safeItName}" class="w-10 h-10 object-contain rounded-lg bg-black/40 p-1 border border-white/[0.06] shrink-0">
                 <div class="min-w-0 flex-1">
-                  <p class="text-xs font-semibold text-white truncate">${it.name || 'Gaming Item'}</p>
+                  <p class="text-xs font-semibold text-white truncate">${safeItName}</p>
                   <p class="text-[10px] text-[#86868b] mt-0.5">Qty: <span class="text-white font-mono font-medium">${itQty}</span> × ₹${itPrice} = <span class="text-[#F0D9B5] font-semibold">₹${itQty * itPrice}</span></p>
                 </div>
               </div>
-              <button type="button" onclick="openTrackOrderModal('${orderId}', ${itIdx}); closeProfileModal();" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#F0D9B5]/10 hover:bg-[#F0D9B5]/20 border border-[#F0D9B5]/30 text-[#F0D9B5] font-medium text-[10px] flex items-center gap-1 transition-all" title="Track this specific item">
+              <button type="button" onclick="openTrackOrderModal('${safeOidArg}', ${itIdx}); closeProfileModal();" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#F0D9B5]/10 hover:bg-[#F0D9B5]/20 border border-[#F0D9B5]/30 text-[#F0D9B5] font-medium text-[10px] flex items-center gap-1 transition-all" title="Track this specific item">
                 <i data-lucide="navigation" class="w-3 h-3"></i>
                 <span>Track Item</span>
               </button>
@@ -6452,8 +6614,8 @@
           <div class="apple-glass-inner p-4 rounded-2xl border border-white/[0.08] space-y-3 hover:border-[#F0D9B5]/40 transition-all">
             <div class="flex items-center justify-between pb-2 border-b border-white/[0.06] flex-wrap gap-2">
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-bold text-[#F0D9B5] font-mono text-xs sm:text-sm tracking-wide">${orderId}</span>
-                <span class="text-[10px] text-[#86868b]">• ${dateStr}</span>
+                <span class="font-bold text-[#F0D9B5] font-mono text-xs sm:text-sm tracking-wide">${safeOid}</span>
+                <span class="text-[10px] text-[#86868b]">• ${escapeHtml(dateStr)}</span>
                 ${isOrderVvip ? `
                   <span class="text-[9px] font-black text-amber-300 bg-gradient-to-r from-purple-950 via-amber-950 to-purple-950 border border-amber-400/80 px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-sm shadow-amber-500/25">
                     <i data-lucide="gem" class="w-2.5 h-2.5 text-amber-300 fill-amber-300"></i>
@@ -6463,7 +6625,7 @@
               </div>
               <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full border flex items-center gap-1 ${statusBadgeClass}">
                 <i data-lucide="${statusIcon}" class="w-3 h-3"></i>
-                <span>${status}</span>
+                <span>${escapeHtml(status)}</span>
               </span>
             </div>
 
@@ -6475,26 +6637,26 @@
               <div class="space-y-0.5">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="text-xs font-bold text-white">Grand Total: ₹${total}</span>
-                  <span class="text-[9px] text-[#86868b] bg-white/[0.06] px-1.5 py-0.2 rounded border border-white/[0.08]">${paymentMethod}</span>
+                  <span class="text-[9px] text-[#86868b] bg-white/[0.06] px-1.5 py-0.2 rounded border border-white/[0.08]">${escapeHtml(paymentMethod)}</span>
                   ${isOrderVvip ? `<span class="text-[9px] font-bold text-amber-300 bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded flex items-center gap-1"><i data-lucide="gem" class="w-2.5 h-2.5 text-amber-300"></i> 10% VVIP+ Discount Applied</span>` : ''}
                 </div>
                 <p class="text-[10px] text-[#86868b] truncate max-w-xs">
-                  <i data-lucide="map-pin" class="w-3 h-3 inline mr-1 text-[#F0D9B5]"></i>${customer.address || ''}, ${customer.city || ''}, ${customer.state || ''} - ${customer.pincode || ''}
+                  <i data-lucide="map-pin" class="w-3 h-3 inline mr-1 text-[#F0D9B5]"></i>${escapeHtml(customer.address || '')}, ${escapeHtml(customer.city || '')}, ${escapeHtml(customer.state || '')} - ${escapeHtml(customer.pincode || '')}
                 </p>
               </div>
 
               <div class="flex flex-wrap items-center gap-2 shrink-0">
                 ${(paymentMethod.includes('COD') || paymentMethod.includes('Cash on Delivery')) && status !== 'Cancelled' && status !== 'Delivered' ? `
-                  <button type="button" onclick="openCodToUpiModal('${orderId}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-[#F0D9B5]/20 hover:from-emerald-500/30 hover:to-[#F0D9B5]/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all animate-pulse">
+                  <button type="button" onclick="openCodToUpiModal('${safeOidArg}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-[#F0D9B5]/20 hover:from-emerald-500/30 hover:to-[#F0D9B5]/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all animate-pulse">
                     <i data-lucide="zap" class="w-3.5 h-3.5 text-emerald-400"></i>
                     <span>Pay UPI & Save ₹20</span>
                   </button>
                 ` : ''}
-                <button type="button" onclick="openTrackOrderModal('${orderId}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-[#F0D9B5]/15 hover:bg-[#F0D9B5]/25 border border-[#F0D9B5]/30 text-[#F0D9B5] font-semibold text-xs flex items-center gap-1.5 transition-all">
+                <button type="button" onclick="openTrackOrderModal('${safeOidArg}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-[#F0D9B5]/15 hover:bg-[#F0D9B5]/25 border border-[#F0D9B5]/30 text-[#F0D9B5] font-semibold text-xs flex items-center gap-1.5 transition-all">
                   <i data-lucide="truck" class="w-3.5 h-3.5"></i>
                   <span>Track Live</span>
                 </button>
-                <button type="button" onclick="reorderItems('${orderId}')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white font-medium text-xs flex items-center gap-1.5 transition-all">
+                <button type="button" onclick="reorderItems('${safeOidArg}')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white font-medium text-xs flex items-center gap-1.5 transition-all">
                   <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
                   <span>Buy Again</span>
                 </button>
@@ -6570,13 +6732,9 @@
 
     async function syncUserOrdersFromServer() {
       try {
-        const fbUser = window.firebaseAuth ? window.firebaseAuth.currentUser : null;
-        if (!fbUser || typeof fbUser.getIdToken !== 'function') return;
-        const idToken = await fbUser.getIdToken();
-        if (!idToken) return;
-        const res = await fetch((window.__AUTH_API_BASE__ || '') + '/api/user/orders', {
-          headers: { 'Authorization': 'Bearer ' + idToken }
-        });
+        const headers = await getAuthBearerHeaders();
+        if (!headers['Authorization']) return;
+        const res = await fetch((window.__AUTH_API_BASE__ || '') + '/api/user/orders', { headers });
         if (res.ok) {
           const data = await res.json();
           if (data && data.success && Array.isArray(data.orders)) {
@@ -6617,7 +6775,10 @@
 
       if (window.firebaseAuth && typeof window.firebaseAuth.onAuthStateChanged === 'function') {
         window.firebaseAuth.onAuthStateChanged(u => {
-          if (u) syncUserOrdersFromServer();
+          if (u) {
+            syncUserProfileFromServer(true);
+            syncUserOrdersFromServer();
+          }
         });
       }
     }
