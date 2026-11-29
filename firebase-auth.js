@@ -770,8 +770,16 @@
       }
     }
 
-    // 3. Save current user's own session ONLY (no shared customer directory in localStorage)
+    // 3. Save current user's own session ONLY (wipe any prior user's cached orders/address first)
     if (userProfile) {
+      try {
+        localStorage.removeItem('gta_orders_vault');
+        localStorage.removeItem('gta_last_order_id');
+        localStorage.removeItem('vicevault_user_address');
+        localStorage.removeItem('vicevault_vvip_active');
+        localStorage.removeItem('vicevault_registered_users');
+        if (typeof window.resetCheckoutAddressForm === 'function') window.resetCheckoutAddressForm();
+      } catch (e) {}
       localStorage.setItem('vicevault_current_user', JSON.stringify(userProfile));
       localStorage.setItem('vicevault_vvip_active', userProfile.isVvip ? 'true' : 'false');
 
@@ -779,6 +787,8 @@
       if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
       if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
       if (typeof window.renderProductPage === 'function') window.renderProductPage();
+      if (typeof window.updateUserOrdersBadge === 'function') window.updateUserOrdersBadge();
+      if (typeof window.syncUserOrdersFromServer === 'function') window.syncUserOrdersFromServer();
       if (typeof showToast === 'function') {
         showToast('🎉 Welcome to VICEVAULT! VIP Account create ho gaya.');
       }
@@ -862,6 +872,14 @@
     }
 
     if (userProfile) {
+      try {
+        localStorage.removeItem('gta_orders_vault');
+        localStorage.removeItem('gta_last_order_id');
+        localStorage.removeItem('vicevault_user_address');
+        localStorage.removeItem('vicevault_vvip_active');
+        localStorage.removeItem('vicevault_registered_users');
+        if (typeof window.resetCheckoutAddressForm === 'function') window.resetCheckoutAddressForm();
+      } catch (e) {}
       localStorage.setItem('vicevault_current_user', JSON.stringify(userProfile));
       localStorage.setItem('vicevault_vvip_active', userProfile.isVvip ? 'true' : 'false');
 
@@ -869,6 +887,8 @@
       if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
       if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
       if (typeof window.renderProductPage === 'function') window.renderProductPage();
+      if (typeof window.updateUserOrdersBadge === 'function') window.updateUserOrdersBadge();
+      if (typeof window.syncUserOrdersFromServer === 'function') window.syncUserOrdersFromServer();
       if (typeof showToast === 'function') {
         showToast('👋 Welcome back, ' + userProfile.name + '!');
       }
@@ -961,11 +981,21 @@
       }
 
       if (verifiedUser) {
+        try {
+          localStorage.removeItem('gta_orders_vault');
+          localStorage.removeItem('gta_last_order_id');
+          localStorage.removeItem('vicevault_user_address');
+          localStorage.removeItem('vicevault_vvip_active');
+          localStorage.removeItem('vicevault_registered_users');
+          if (typeof window.resetCheckoutAddressForm === 'function') window.resetCheckoutAddressForm();
+        } catch (e) {}
         localStorage.setItem('vicevault_current_user', JSON.stringify(verifiedUser));
         localStorage.setItem('vicevault_vvip_active', verifiedUser.isVvip ? 'true' : 'false');
         if (typeof updateNavUserProfile === 'function') updateNavUserProfile(verifiedUser);
         if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
         if (typeof window.renderProductPage === 'function') window.renderProductPage();
+        if (typeof window.updateUserOrdersBadge === 'function') window.updateUserOrdersBadge();
+        if (typeof window.syncUserOrdersFromServer === 'function') window.syncUserOrdersFromServer();
       }
 
       closeOtpModal();

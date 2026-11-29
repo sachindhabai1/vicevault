@@ -1616,15 +1616,30 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
     }
 
     let verifiedUid = null;
+    let verifiedEmail = '';
     const authHeader = req.headers.authorization || '';
-    if (authHeader.startsWith('Bearer ') && auth) {
+    if (authHeader.startsWith('Bearer ')) {
+      if (!auth) {
+        return res.status(503).json({ success: false, error: 'Authentication service unavailable.' });
+      }
       const idToken = authHeader.slice(7).trim();
       if (idToken) {
         try {
           const decoded = await auth.verifyIdToken(idToken);
-          if (decoded && decoded.uid) verifiedUid = decoded.uid;
-        } catch (e) {}
+          if (decoded && decoded.uid) {
+            verifiedUid = decoded.uid;
+            verifiedEmail = decoded.email ? normalizeEmail(decoded.email) : '';
+          }
+        } catch (e) {
+          return res.status(401).json({ success: false, error: 'Aapka login session expire ho gaya hai. Kripya dubara Sign In karein.' });
+        }
       }
+    }
+
+    // Prevent overwriting any existing order ID in Firestore
+    const existingOrderDoc = await db.collection('orders').doc(orderId).get();
+    if (existingOrderDoc.exists) {
+      return res.status(409).json({ success: false, error: 'Duplicate Order ID detect hui. Kripya dobara order place karein.' });
     }
 
     // Recompute all item prices strictly from authoritative catalog (never trust client price/total)
@@ -1718,6 +1733,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
       orderId,
       userId: verifiedUid,
       customerUid: verifiedUid,
+      accountEmail: verifiedEmail || '',
       date: String(orderData.date || orderData.createdAtDisplay || new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })),
       customer: sanitizedCustomer,
       customerEmail: customerEmail,
@@ -1738,7 +1754,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
 
-    await db.collection('orders').doc(orderId).set(sanitizedOrder, { merge: true });
+    await db.collection('orders').doc(orderId).set(sanitizedOrder);
 
     // Record ₹69 VVIP+ Pass upgrade as pending verification until Store Admin confirms the order/payment
     if (vvipFee >= 69 && verifiedUid) {
@@ -1752,7 +1768,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
         }, { merge: true });
         await db.collection('vvipPasses').doc(verifiedUid).set({
           uid: verifiedUid,
-          email: customerEmail,
+          email: verifiedEmail || customerEmail,
           name: customerName,
           amount: 69,
           currency: 'INR',
@@ -1779,6 +1795,10 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
       orderId,
       order: {
         orderId,
+        userId: verifiedUid,
+        customerUid: verifiedUid,
+        date: sanitizedOrder.date,
+        customer: sanitizedCustomer,
         items: sanitizedItems,
         subtotal: authoritativeSubtotal,
         discount: authoritativeDiscount,
@@ -1786,6 +1806,12 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
         vvipPassFee: vvipFee,
         isVvipOrder,
         total: authoritativeTotal,
+        paymentMethod: paymentMethod,
+        transactionId: cleanTxId,
+        status: 'Pending',
+        courier: sanitizedOrder.courier,
+        trackingNumber: sanitizedOrder.trackingNumber,
+        trackingLocation: sanitizedOrder.trackingLocation,
         vvipPendingVerification: vvipFee >= 69
       }
     });
@@ -1816,15 +1842,20 @@ app.get('/api/user/orders', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Invalid session token.' });
     }
 
+    // Strictly isolate orders by authenticated UID only (never leak across accounts via recipient email)
     const orderMap = new Map();
     const uidSnap1 = await db.collection('orders').where('userId', '==', decoded.uid).get().catch(() => null);
-    if (uidSnap1) uidSnap1.forEach(d => orderMap.set(d.id, { ...d.data(), orderId: d.data().orderId || d.id }));
+    if (uidSnap1) uidSnap1.forEach(d => {
+      const data = d.data() || {};
+      const owner = data.userId || data.customerUid || '';
+      if (owner === decoded.uid) orderMap.set(d.id, { ...data, orderId: data.orderId || d.id });
+    });
     const uidSnap2 = await db.collection('orders').where('customerUid', '==', decoded.uid).get().catch(() => null);
-    if (uidSnap2) uidSnap2.forEach(d => orderMap.set(d.id, { ...d.data(), orderId: d.data().orderId || d.id }));
-    if (decoded.email) {
-      const emailSnap = await db.collection('orders').where('customerEmail', '==', normalizeEmail(decoded.email)).get().catch(() => null);
-      if (emailSnap) emailSnap.forEach(d => orderMap.set(d.id, { ...d.data(), orderId: d.data().orderId || d.id }));
-    }
+    if (uidSnap2) uidSnap2.forEach(d => {
+      const data = d.data() || {};
+      const owner = data.userId || data.customerUid || '';
+      if (owner === decoded.uid) orderMap.set(d.id, { ...data, orderId: data.orderId || d.id });
+    });
 
     const orders = Array.from(orderMap.values()).map(o => ({
       ...o,
@@ -1837,6 +1868,98 @@ app.get('/api/user/orders', async (req, res) => {
   } catch (error) {
     console.error('❌ [User Orders Fetch Error]:', error);
     return res.status(500).json({ success: false, error: 'Could not fetch your orders.' });
+  }
+});
+
+/**
+ * PUT /api/user/orders/:orderId/address
+ * Allows an authenticated customer to change delivery address on their own Pending order individually
+ */
+app.put('/api/user/orders/:orderId/address', authLimiter, async (req, res) => {
+  try {
+    if (!db || !auth) {
+      return res.status(503).json({ success: false, error: 'Database service unavailable.' });
+    }
+    const tokenCheck = await verifyBearerUser(req);
+    if (!tokenCheck.ok) {
+      return res.status(tokenCheck.status).json({ success: false, error: tokenCheck.error });
+    }
+
+    const rawParam = decodeURIComponent(String(req.params.orderId || '')).trim();
+    const withoutHash = rawParam.replace(/^#/, '');
+    if (!withoutHash || !/^[A-Za-z0-9_-]{3,40}$/.test(withoutHash)) {
+      return res.status(400).json({ success: false, error: 'Valid Order ID format required.' });
+    }
+
+    const candidates = Array.from(new Set([rawParam, '#' + withoutHash, withoutHash, '#' + withoutHash.toUpperCase(), withoutHash.toUpperCase()]));
+    let matchedSnap = null;
+    for (const cid of candidates) {
+      const snap = await db.collection('orders').doc(cid).get();
+      if (snap.exists) {
+        matchedSnap = snap;
+        break;
+      }
+    }
+    if (!matchedSnap) {
+      return res.status(404).json({ success: false, error: 'Order nahi mila.' });
+    }
+
+    const orderData = matchedSnap.data() || {};
+    const ownerUid = orderData.userId || orderData.customerUid || '';
+    if (!ownerUid || ownerUid !== tokenCheck.uid) {
+      return res.status(403).json({ success: false, error: 'Aap sirf apne khud ke orders ka delivery address badal sakte hain.' });
+    }
+
+    const currentStatus = String(orderData.status || orderData.orderStatus || 'Pending').trim();
+    if (currentStatus !== 'Pending') {
+      return res.status(400).json({ success: false, error: `Order status "${currentStatus}" ho chuka hai; ab address sirf Pending orders ke liye edit ho sakta hai.` });
+    }
+
+    const body = req.body || {};
+    const existingCust = orderData.customer && typeof orderData.customer === 'object' ? orderData.customer : {};
+    const cleanName = String(body.name !== undefined ? body.name : (existingCust.name || '')).trim().slice(0, 120);
+    const cleanPhoneRaw = String(body.phone !== undefined ? body.phone : (existingCust.phone || '')).replace(/\D/g, '').slice(-10);
+    const cleanAddress = String(body.address !== undefined ? body.address : (body.street || '')).trim().slice(0, 300);
+    const cleanLandmark = String(body.landmark || '').trim().slice(0, 150);
+    const cleanCity = String(body.city || '').trim().slice(0, 80);
+    const cleanState = String(body.state || '').trim().slice(0, 80);
+    const cleanPincode = String(body.pincode || '').replace(/\D/g, '').slice(0, 6);
+
+    if (!cleanName || cleanName.length < 2) {
+      return res.status(400).json({ success: false, error: 'Valid recipient name zaroori hai.' });
+    }
+    if (!/^[6-9]\d{9}$/.test(cleanPhoneRaw)) {
+      return res.status(400).json({ success: false, error: 'Valid 10-digit mobile number zaroori hai.' });
+    }
+    if (!cleanAddress || cleanAddress.length < 5 || !cleanCity || !cleanState || !/^\d{6}$/.test(cleanPincode)) {
+      return res.status(400).json({ success: false, error: 'Complete street address, state, district aur 6-digit pincode zaroori hain.' });
+    }
+
+    const updatedCustomer = {
+      ...existingCust,
+      name: cleanName,
+      phone: cleanPhoneRaw,
+      address: cleanAddress,
+      landmark: cleanLandmark,
+      city: cleanCity,
+      state: cleanState,
+      pincode: cleanPincode
+    };
+
+    await matchedSnap.ref.set({
+      customer: updatedCustomer,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+
+    return res.json({
+      success: true,
+      orderId: orderData.orderId || matchedSnap.id,
+      customer: updatedCustomer,
+      message: 'Is order ka delivery address safaltapoorvak update ho gaya!'
+    });
+  } catch (error) {
+    console.error('❌ [Order Address Update Error]:', error);
+    return res.status(500).json({ success: false, error: 'Order delivery address update karne mein samasya aayi.' });
   }
 });
 

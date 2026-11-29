@@ -53,8 +53,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-analytics-compat.js"></script>
-  <script src="firebase-config.js?v=3.2.0"></script>
-  <script src="firebase-auth.js?v=3.2.0"></script>
+  <script src="firebase-config.js?v=3.3.0"></script>
+  <script src="firebase-auth.js?v=3.3.0"></script>
 
         <style>
     /* Mobile Touch & Tap Latency Optimization */
@@ -911,6 +911,28 @@
           </div>
         </div>
 
+        <!-- DELIVERY ADDRESS MODE SELECTOR (SAME SAVED ADDRESS OR DIFFERENT ADDRESS PER ORDER) -->
+        <div id="checkoutAddressSelectorBox" class="hidden apple-glass-inner p-3.5 rounded-2xl border border-[#F0D9B5]/25 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-bold text-[#F0D9B5] flex items-center gap-1.5">
+              <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+              <span>Is Order Ka Delivery Address Chunein</span>
+            </span>
+            <span class="text-[9px] text-[#86868b]">Har order alag address par bhej sakte hain</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button type="button" id="btnCheckoutUseSavedAddr" onclick="setCheckoutAddressMode('saved')" class="py-2 px-3 rounded-xl text-[11px] font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+              <i data-lucide="home" class="w-3.5 h-3.5"></i>
+              <span>Purana Saved Address</span>
+            </button>
+            <button type="button" id="btnCheckoutUseCustomAddr" onclick="setCheckoutAddressMode('custom')" class="py-2 px-3 rounded-xl text-[11px] font-semibold transition-all bg-black/50 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/50 flex items-center justify-center gap-1.5 cursor-pointer">
+              <i data-lucide="navigation" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
+              <span>Naya / Alag Address</span>
+            </button>
+          </div>
+          <p id="checkoutSavedAddrPreview" class="text-[10px] text-[#86868b] bg-black/40 px-2.5 py-1.5 rounded-lg border border-white/[0.06] truncate"></p>
+        </div>
+
         <div>
           <label class="block font-medium text-[#f5f5f7] mb-1">Full Name *</label>
           <input type="text" id="custName" required placeholder="e.g. Sachin Dhabai" 
@@ -930,15 +952,22 @@
           </div>
         </div>
 
-        <div>
-          <label class="block font-medium text-[#f5f5f7] mb-1">Pincode *</label>
-          <input type="text" id="custPincode" required placeholder="e.g. 302001" pattern="[0-9]{6}" maxlength="6" oninput="onPincodeInput(this.value)"
-                 class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-[#f5f5f7] mb-1">Pincode *</label>
+            <input type="text" id="custPincode" required placeholder="e.g. 302001" pattern="[0-9]{6}" maxlength="6" oninput="onPincodeInput(this.value)"
+                   class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+          </div>
+          <div>
+            <label class="block font-medium text-[#f5f5f7] mb-1">Landmark / Colony (Optional)</label>
+            <input type="text" id="custLandmark" placeholder="e.g. Near Metro Station, Sector 5" maxlength="150"
+                   class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+          </div>
         </div>
 
         <div>
           <label class="block font-medium text-[#f5f5f7] mb-1">Delivery Address *</label>
-          <textarea id="custAddress" required rows="2" placeholder="House/Flat No, Street, Landmark" 
+          <textarea id="custAddress" required rows="2" placeholder="House/Flat No, Street, Sector/Mohalla" 
                     class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]"></textarea>
         </div>
 
@@ -1008,6 +1037,11 @@
             </div>
           </div>
         </div>
+
+        <label id="custSaveAsDefaultWrap" class="hidden flex items-center gap-2 p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] cursor-pointer text-[11px] text-[#f5f5f7]">
+          <input type="checkbox" id="custSaveAsDefaultAddress" class="accent-[#F0D9B5] cursor-pointer">
+          <span>Is address ko mere account ka permanent default address bhi save karein</span>
+        </label>
 
         <div>
           <div class="flex items-center justify-between mb-1.5">
@@ -1620,7 +1654,13 @@
 
           <!-- Delivery Address & Recipient -->
           <div class="apple-glass-inner p-4 rounded-2xl space-y-1 text-xs">
-            <p class="text-[10px] text-[#F0D9B5] font-bold uppercase tracking-wider">Delivering To</p>
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-[10px] text-[#F0D9B5] font-bold uppercase tracking-wider">Delivering To</p>
+              <button type="button" id="trackEditOrderAddressBtn" class="hidden px-2.5 py-1 rounded-lg bg-[#F0D9B5]/15 hover:bg-[#F0D9B5]/25 border border-[#F0D9B5]/35 text-[#F0D9B5] text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all">
+                <i data-lucide="edit-3" class="w-3 h-3"></i>
+                <span>Change Address</span>
+              </button>
+            </div>
             <p class="text-white font-semibold" id="trackResCustomerName"></p>
             <p class="text-[#86868b]" id="trackResCustomerAddress"></p>
             <p class="text-[#86868b]">Phone: <strong class="text-white font-mono" id="trackResCustomerPhone"></strong></p>
@@ -2000,6 +2040,109 @@
 
       </div>
 
+    </div>
+  </div>
+
+  <!-- PER-ORDER DELIVERY ADDRESS EDITOR MODAL (FOR PENDING ORDERS) -->
+  <div id="editOrderAddressModal" onclick="if(event.target === this) closeEditOrderAddressModal()" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 bg-black/90 backdrop-blur-2xl opacity-0 pointer-events-none invisible overflow-y-auto transition-all duration-300">
+    <div class="relative w-full max-w-md apple-glass-panel rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#F0D9B5]/35 overflow-y-auto max-h-[92vh] my-auto space-y-4 text-left text-xs z-10" onclick="event.stopPropagation();">
+      <div class="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm sm:text-base font-bold text-white">Change Delivery Address</h3>
+            <span id="editOrderAddrBadge" class="text-[10px] font-mono text-[#F0D9B5] bg-[#F0D9B5]/15 border border-[#F0D9B5]/35 px-2 py-0.5 rounded-full">#GTA-000000</span>
+          </div>
+          <p class="text-[10px] text-[#86868b] mt-0.5">Sirf is order ka delivery address change hoga — baaki orders aur saved profile safe rahenge.</p>
+        </div>
+        <button type="button" onclick="closeEditOrderAddressModal()" class="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-[#86868b] hover:text-white flex items-center justify-center cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="editOrderAddressForm" onsubmit="submitEditOrderAddress(event)" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-[#f5f5f7] mb-1">Recipient Full Name *</label>
+            <input type="text" id="editOrdName" required placeholder="Full Name" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+          </div>
+          <div>
+            <label class="block font-medium text-[#f5f5f7] mb-1">Recipient Phone *</label>
+            <input type="tel" id="editOrdPhone" required pattern="[0-9]{10}" maxlength="10" placeholder="10-digit Mobile" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-[#f5f5f7] mb-1">Pincode *</label>
+            <input type="text" id="editOrdPincode" required pattern="[0-9]{6}" maxlength="6" placeholder="e.g. 302001" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+          </div>
+          <div>
+            <label class="block font-medium text-[#f5f5f7] mb-1">Landmark (Optional)</label>
+            <input type="text" id="editOrdLandmark" maxlength="150" placeholder="Nearby landmark" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-medium text-[#f5f5f7] mb-1">Street / House Address *</label>
+          <textarea id="editOrdAddress" required rows="2" placeholder="House/Flat No, Building, Street" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-[#f5f5f7] mb-1">State *</label>
+            <select id="editOrdState" required onchange="onEditOrderStateChanged(this.value)" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] text-xs cursor-pointer">
+              <option value="" disabled selected>-- Select State --</option>
+              <option value="Andaman and Nicobar">Andaman and Nicobar</option>
+              <option value="Andhra Pradesh">Andhra Pradesh</option>
+              <option value="Arunachal Pradesh">Arunachal Pradesh</option>
+              <option value="Assam">Assam</option>
+              <option value="Bihar">Bihar</option>
+              <option value="Chandigarh">Chandigarh</option>
+              <option value="Chhattisgarh">Chhattisgarh</option>
+              <option value="Dadra and Nagar Haveli and Daman and Diu">Dadra and Nagar Haveli and Daman and Diu</option>
+              <option value="Delhi">Delhi</option>
+              <option value="Goa">Goa</option>
+              <option value="Gujarat">Gujarat</option>
+              <option value="Haryana">Haryana</option>
+              <option value="Himachal Pradesh">Himachal Pradesh</option>
+              <option value="Jammu and Kashmir">Jammu and Kashmir</option>
+              <option value="Jharkhand">Jharkhand</option>
+              <option value="Karnataka">Karnataka</option>
+              <option value="Kerala">Kerala</option>
+              <option value="Ladakh">Ladakh</option>
+              <option value="Lakshadweep">Lakshadweep</option>
+              <option value="Madhya Pradesh">Madhya Pradesh</option>
+              <option value="Maharashtra">Maharashtra</option>
+              <option value="Manipur">Manipur</option>
+              <option value="Meghalaya">Meghalaya</option>
+              <option value="Mizoram">Mizoram</option>
+              <option value="Nagaland">Nagaland</option>
+              <option value="Odisha">Odisha</option>
+              <option value="Puducherry">Puducherry</option>
+              <option value="Punjab">Punjab</option>
+              <option value="Rajasthan">Rajasthan</option>
+              <option value="Sikkim">Sikkim</option>
+              <option value="Tamil Nadu">Tamil Nadu</option>
+              <option value="Telangana">Telangana</option>
+              <option value="Tripura">Tripura</option>
+              <option value="Uttar Pradesh">Uttar Pradesh</option>
+              <option value="Uttarakhand">Uttarakhand</option>
+              <option value="West Bengal">West Bengal</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-medium text-[#f5f5f7] mb-1">District *</label>
+            <select id="editOrdCity" required disabled class="w-full px-3 py-2 apple-glass-input rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] text-xs opacity-60">
+              <option value="" disabled selected>-- Pehle State Chunein --</option>
+            </select>
+          </div>
+        </div>
+
+        <button type="submit" id="btnSaveOrderAddress" class="w-full py-3 rounded-2xl apple-glass-btn-primary text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          <span>Update Order Delivery Address</span>
+        </button>
+      </form>
     </div>
   </div>
 
@@ -3554,12 +3697,107 @@
       });
     }
 
+    let currentCheckoutAddressMode = 'saved';
+
+    function resetCheckoutAddressForm() {
+      ['custName', 'custPhone', 'custEmail', 'custPincode', 'custAddress', 'custLandmark'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      const stEl = document.getElementById('custState');
+      if (stEl) stEl.value = '';
+      const cityEl = document.getElementById('custCity');
+      if (cityEl) {
+        cityEl.innerHTML = '<option value="" disabled selected>-- Pehle Upar State Select Karein --</option>';
+        cityEl.disabled = true;
+      }
+      const saveChk = document.getElementById('custSaveAsDefaultAddress');
+      if (saveChk) saveChk.checked = false;
+    }
+    window.resetCheckoutAddressForm = resetCheckoutAddressForm;
+
+    function setCheckoutAddressMode(mode) {
+      const curUser = getCurrentUser();
+      const hasSaved = Boolean(curUser && (curUser.address || curUser.street) && curUser.pincode);
+      currentCheckoutAddressMode = (mode === 'saved' && hasSaved) ? 'saved' : 'custom';
+
+      const savedBtn = document.getElementById('btnCheckoutUseSavedAddr');
+      const customBtn = document.getElementById('btnCheckoutUseCustomAddr');
+      const saveWrap = document.getElementById('custSaveAsDefaultWrap');
+
+      if (savedBtn && customBtn) {
+        if (currentCheckoutAddressMode === 'saved') {
+          savedBtn.className = 'py-2 px-3 rounded-xl text-[11px] font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer';
+          customBtn.className = 'py-2 px-3 rounded-xl text-[11px] font-semibold transition-all bg-black/50 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/50 flex items-center justify-center gap-1.5 cursor-pointer';
+        } else {
+          customBtn.className = 'py-2 px-3 rounded-xl text-[11px] font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer';
+          savedBtn.className = 'py-2 px-3 rounded-xl text-[11px] font-semibold transition-all bg-black/50 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/50 flex items-center justify-center gap-1.5 cursor-pointer';
+        }
+      }
+
+      if (saveWrap) {
+        if (curUser && currentCheckoutAddressMode === 'custom') saveWrap.classList.remove('hidden');
+        else saveWrap.classList.add('hidden');
+      }
+
+      if (currentCheckoutAddressMode === 'saved' && curUser) {
+        prefillCheckoutUserDetails(curUser, true);
+      } else {
+        // Keep logged-in recipient name/phone/email ready unless edited, clear address/pin/state/district for fresh order address
+        if (curUser) {
+          const custName = document.getElementById('custName');
+          const custPhone = document.getElementById('custPhone');
+          const custEmail = document.getElementById('custEmail');
+          if (custName && !custName.value) custName.value = curUser.name || '';
+          if (custPhone && !custPhone.value) custPhone.value = String(curUser.phone || '').replace(/\D/g, '').slice(-10);
+          if (custEmail && !custEmail.value && curUser.email) custEmail.value = curUser.email || '';
+        }
+        ['custPincode', 'custAddress', 'custLandmark'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
+        const stEl = document.getElementById('custState');
+        if (stEl) stEl.value = '';
+        const cityEl = document.getElementById('custCity');
+        if (cityEl) {
+          cityEl.innerHTML = '<option value="" disabled selected>-- Pehle Upar State Select Karein --</option>';
+          cityEl.disabled = true;
+          cityEl.classList.add('opacity-60', 'cursor-not-allowed');
+        }
+      }
+      const saveChk = document.getElementById('custSaveAsDefaultAddress');
+      if (saveChk) saveChk.checked = false;
+    }
+
     function openCheckoutModal() {
       const curUser = getCurrentUser();
 
       initLocationSelectors();
-      if (curUser) {
-        prefillCheckoutUserDetails(curUser);
+      const selectorBox = document.getElementById('checkoutAddressSelectorBox');
+      const savedPreview = document.getElementById('checkoutSavedAddrPreview');
+      const hasSaved = Boolean(curUser && (curUser.address || curUser.street) && curUser.pincode);
+
+      if (selectorBox) {
+        if (curUser && hasSaved) {
+          selectorBox.classList.remove('hidden');
+          if (savedPreview) {
+            const addrLine = [curUser.address || curUser.street, curUser.landmark, curUser.city, curUser.state, curUser.pincode ? ('PIN ' + curUser.pincode) : ''].filter(Boolean).join(', ');
+            savedPreview.textContent = '📍 Saved: ' + (curUser.name || 'Account') + ' — ' + addrLine;
+          }
+        } else {
+          selectorBox.classList.add('hidden');
+        }
+      }
+
+      if (curUser && hasSaved) {
+        setCheckoutAddressMode('saved');
+      } else if (curUser) {
+        setCheckoutAddressMode('custom');
+        prefillCheckoutUserDetails(curUser, true);
+      } else {
+        resetCheckoutAddressForm();
+        const saveWrap = document.getElementById('custSaveAsDefaultWrap');
+        if (saveWrap) saveWrap.classList.add('hidden');
       }
 
       const authBanner = document.getElementById('checkoutAuthBanner');
@@ -3681,11 +3919,15 @@
       let curUser = getCurrentUser();
 
       const orderHeaders = await getAuthBearerHeaders();
-      if (addingVvipAtCheckout && !orderHeaders['Authorization']) {
-        showToast('Checkout ke saath VVIP+ Pass lene ke liye pehle Sign In karein.');
+      if ((curUser || addingVvipAtCheckout) && !orderHeaders['Authorization']) {
+        showToast('Aapka login session verify nahi ho saka. Kripya dubara Sign In karein.');
         if (typeof openAuthModal === 'function') openAuthModal('login');
         return;
       }
+
+      const saveAsDefaultEl = document.getElementById('custSaveAsDefaultAddress');
+      const shouldSaveDefaultAddr = Boolean(curUser && saveAsDefaultEl && saveAsDefaultEl.checked);
+      const orderLandmarkVal = document.getElementById('custLandmark') ? document.getElementById('custLandmark').value.trim() : '';
 
       const newOrder = {
         orderId: orderId,
@@ -3697,6 +3939,7 @@
           email: custEmailVal || (curUser ? (curUser.email || '') : ''),
           pincode: document.getElementById('custPincode').value.trim(),
           address: document.getElementById('custAddress').value.trim(),
+          landmark: orderLandmarkVal,
           city: document.getElementById('custCity').value.trim(),
           state: document.getElementById('custState').value.trim()
         },
@@ -3735,6 +3978,8 @@
           return;
         }
         if (respData.order) {
+          newOrder.userId = respData.order.userId || newOrder.userId;
+          newOrder.customerUid = respData.order.customerUid || newOrder.userId;
           newOrder.subtotal = respData.order.subtotal;
           newOrder.discount = respData.order.discount;
           newOrder.vvipDiscount = respData.order.vvipDiscount;
@@ -3754,13 +3999,29 @@
               curUser.vvipStatus = 'pending_verification';
               curUser.vvipTransactionId = transactionId !== 'N/A' ? transactionId : orderId;
             }
-            if (custEmailVal && isValidEmailFormat(custEmailVal)) curUser.email = custEmailVal;
-            curUser.address = document.getElementById('custAddress').value.trim();
-            curUser.pincode = document.getElementById('custPincode').value.trim();
-            curUser.city = document.getElementById('custCity').value.trim();
-            curUser.state = document.getElementById('custState').value.trim();
+            const accountHadNoAddr = !curUser.address && !curUser.street;
+            if (shouldSaveDefaultAddr || accountHadNoAddr) {
+              curUser.address = newOrder.customer.address;
+              curUser.street = newOrder.customer.address;
+              curUser.landmark = newOrder.customer.landmark;
+              curUser.pincode = newOrder.customer.pincode;
+              curUser.city = newOrder.customer.city;
+              curUser.state = newOrder.customer.state;
+              curUser.addressCompleted = true;
+              fetch((window.__AUTH_API_BASE__ || '') + '/api/user/profile', {
+                method: 'POST',
+                headers: orderHeaders,
+                body: JSON.stringify({
+                  street: newOrder.customer.address,
+                  landmark: newOrder.customer.landmark,
+                  city: newOrder.customer.city,
+                  state: newOrder.customer.state,
+                  pincode: newOrder.customer.pincode
+                })
+              }).catch(() => {});
+            }
             localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
-            if (vvipFee >= 69) {
+            if (vvipFee >= 69 || shouldSaveDefaultAddr || accountHadNoAddr) {
               updateNavUserProfile(curUser);
               updateProfileModalHeader(curUser);
             }
@@ -3994,10 +4255,10 @@
         return;
       }
 
-      let orders = sanitizeStoredOrders();
+      const orders = getUserOrdersList();
       const cleanQuery = query.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-      // Find all matching orders in current session cache
+      // Find all matching orders ONLY within current user's own scoped orders
       let matchedOrders = orders.filter(o => {
         if (!o) return false;
         const cleanId = (o.orderId || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -4015,11 +4276,21 @@
           const data = await resp.json();
           if (data && data.success && data.order) {
             const loadedOrder = data.order;
+            const curUser = getCurrentUser();
+            const curUid = curUser ? (curUser.uid || curUser.id || '') : '';
             const existingIdx = orders.findIndex(o => o.orderId === loadedOrder.orderId);
-            if (existingIdx !== -1) orders[existingIdx] = { ...orders[existingIdx], ...loadedOrder };
-            else orders.unshift(loadedOrder);
-            matchedOrders = [loadedOrder];
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+            if (existingIdx !== -1) {
+              const merged = { ...orders[existingIdx], ...loadedOrder };
+              const allCached = sanitizeStoredOrders();
+              const rawIdx = allCached.findIndex(o => o.orderId === loadedOrder.orderId && (!curUid || o.userId === curUid || o.customerUid === curUid));
+              if (rawIdx !== -1) {
+                allCached[rawIdx] = merged;
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(allCached));
+              }
+              matchedOrders = [merged];
+            } else {
+              matchedOrders = [loadedOrder];
+            }
           }
         }
       } catch (apiErr) {
@@ -4044,19 +4315,9 @@
       if (notFoundPrompt) notFoundPrompt.classList.add('hidden');
       if (resultContainer) resultContainer.classList.remove('hidden');
 
-      // If only 1 order matched by ID, check if same customer phone has other orders
       let customerOrders = matchedOrders;
-      if (matchedOrders.length === 1 && matchedOrders[0].customer?.phone) {
-        const custPhone = (matchedOrders[0].customer.phone || '').replace(/[^0-9]/g, '');
-        if (custPhone) {
-          const allCustOrders = orders.filter(o => {
-            const oPhone = (o.customer?.phone || '').replace(/[^0-9]/g, '');
-            return oPhone === custPhone || oPhone.includes(custPhone);
-          });
-          if (allCustOrders.length > 1) {
-            customerOrders = allCustOrders;
-          }
-        }
+      if (matchedOrders.length === 1 && orders.some(o => o.orderId === matchedOrders[0].orderId)) {
+        customerOrders = orders;
       }
 
       renderMultipleOrdersSelector(customerOrders, matchedOrders[0].orderId);
@@ -4406,9 +4667,23 @@
       statusBadge.innerHTML = badgeHtml;
 
       // Delivery Address
-      document.getElementById('trackResCustomerName').textContent = order.customer?.name || '';
-      document.getElementById('trackResCustomerAddress').textContent = `${order.customer?.address || ''}, ${order.customer?.city || ''}, ${order.customer?.state || ''} - ${order.customer?.pincode || ''}`;
-      document.getElementById('trackResCustomerPhone').textContent = order.customer?.phone || '';
+      const c = order.customer || {};
+      document.getElementById('trackResCustomerName').textContent = c.name || '';
+      document.getElementById('trackResCustomerAddress').textContent = [c.address, c.landmark, c.city, c.state, c.pincode].filter(Boolean).join(', ');
+      document.getElementById('trackResCustomerPhone').textContent = c.phone || '';
+
+      const editAddrBtn = document.getElementById('trackEditOrderAddressBtn');
+      if (editAddrBtn) {
+        const curUser = getCurrentUser();
+        const curUid = curUser ? (curUser.uid || curUser.id || '') : '';
+        const canEditOrderAddr = Boolean(curUid && (order.userId === curUid || order.customerUid === curUid) && status === 'Pending');
+        if (canEditOrderAddr) {
+          editAddrBtn.classList.remove('hidden');
+          editAddrBtn.onclick = () => openEditOrderAddressModal(order.orderId);
+        } else {
+          editAddrBtn.classList.add('hidden');
+        }
+      }
 
       // Select initial product to track
       selectProductToTrack(initialItemIndex);
@@ -4847,7 +5122,7 @@
       updateNavVvipBadgeState();
     }
 
-    function prefillCheckoutUserDetails(user) {
+    function prefillCheckoutUserDetails(user, forceOverwrite = false) {
       if (!user) return;
       const custName = document.getElementById('custName');
       const custPhone = document.getElementById('custPhone');
@@ -4855,19 +5130,24 @@
       const custCity = document.getElementById('custCity');
       const custPin = document.getElementById('custPincode');
       const custAddr = document.getElementById('custAddress');
-      const custSt = document.getElementById('custState');
+      const custLandmark = document.getElementById('custLandmark');
+      const stateSelect = document.getElementById('custState');
 
-      if (custName && !custName.value) custName.value = user.name || '';
-      if (custPhone && !custPhone.value) custPhone.value = user.phone || '';
-      if (custEmail && !custEmail.value && user.email) custEmail.value = user.email || '';
-      if (custCity && !custCity.value && user.city) custCity.value = user.city || '';
-      if (custPin && !custPin.value && user.pincode) custPin.value = user.pincode || '';
-      if (custAddr && !custAddr.value && user.address) custAddr.value = user.address || '';
-      if (user.state) {
-        const stateSelect = document.getElementById('custState');
-        if (stateSelect) {
-          stateSelect.value = user.state;
-          onStateChanged(user.state, user.city);
+      const cleanPhone = String(user.phone || '').replace(/\D/g, '').slice(-10);
+      if (custName && (forceOverwrite || !custName.value)) custName.value = user.name || '';
+      if (custPhone && (forceOverwrite || !custPhone.value)) custPhone.value = cleanPhone;
+      if (custEmail && (forceOverwrite || !custEmail.value)) custEmail.value = user.email || '';
+      if (custPin && (forceOverwrite || !custPin.value)) custPin.value = user.pincode || '';
+      if (custAddr && (forceOverwrite || !custAddr.value)) custAddr.value = user.address || user.street || '';
+      if (custLandmark && (forceOverwrite || !custLandmark.value)) custLandmark.value = user.landmark || '';
+      if (user.state && stateSelect) {
+        stateSelect.value = user.state;
+        onStateChanged(user.state, user.city);
+      } else if (forceOverwrite) {
+        if (stateSelect) stateSelect.value = '';
+        if (custCity) {
+          custCity.innerHTML = '<option value="" disabled selected>-- Pehle Upar State Select Karein --</option>';
+          custCity.disabled = true;
         }
       }
     }
@@ -5492,6 +5772,9 @@
       try {
         localStorage.removeItem('gta_last_order_id');
       } catch (e) {}
+      lastPlacedOrderId = '';
+      lastTrackedOrderId = '';
+      if (typeof resetCheckoutAddressForm === 'function') resetCheckoutAddressForm();
       cart = [];
       saveCart();
       renderCart();
@@ -5745,29 +6028,11 @@
     // ==========================================
     function openProfileModal(tab) {
       if (!tab) tab = 'orders';
-      let curUser = getCurrentUser();
+      const curUser = getCurrentUser();
       if (!curUser) {
-        const orders = getUserOrdersList();
-        if (orders.length > 0 && orders[0].customer) {
-          curUser = {
-            id: orders[0].userId || ('USR-' + Math.floor(100000 + Math.random() * 900000)),
-            name: orders[0].customer.name || 'VIP Member',
-            phone: orders[0].customer.phone || '',
-            email: orders[0].customer.email || '',
-            address: orders[0].customer.address || '',
-            pincode: orders[0].customer.pincode || '',
-            city: orders[0].customer.city || '',
-            state: orders[0].customer.state || '',
-            joinedDate: orders[0].date ? orders[0].date.split(',')[0] : new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' })
-          };
-          try {
-            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(curUser));
-            updateNavUserProfile(curUser);
-          } catch (e) {}
-        } else {
-          openAuthModal('welcome');
-          return;
-        }
+        openAuthModal('login');
+        showToast('Apne orders dekhne ke liye pehle Sign In karein.');
+        return;
       }
 
       const modal = document.getElementById('profileModal');
@@ -5777,6 +6042,13 @@
       populateProfileForm(curUser);
       renderProfileOrders();
       updateUserOrdersBadge();
+
+      if (typeof syncUserOrdersFromServer === 'function') {
+        syncUserOrdersFromServer().then(() => {
+          renderProfileOrders();
+          updateUserOrdersBadge();
+        });
+      }
 
       switchProfileModalTab(tab);
 
@@ -6112,39 +6384,158 @@
     }
 
     function getUserOrdersList() {
-      let allOrders = sanitizeStoredOrders();
+      const allOrders = sanitizeStoredOrders();
       if (!allOrders || allOrders.length === 0) return [];
 
       const curUser = getCurrentUser();
-      const lastPlacedId = localStorage.getItem('gta_last_order_id') || '';
-
       if (curUser) {
-        const userPhone = String(curUser.phone || '').trim().replace(/[^0-9]/g, '').slice(-10);
-        const userEmail = String(curUser.email || '').trim().toLowerCase();
-        const userId = curUser.id || '';
-
-        const matched = allOrders.filter(o => {
-          if (!o) return false;
-          if (userId && o.userId && o.userId === userId) return true;
-          const cust = o.customer || {};
-          const oPhone = String(cust.phone || '').trim().replace(/[^0-9]/g, '').slice(-10);
-          const oEmail = String(cust.email || '').trim().toLowerCase();
-          if (userPhone && oPhone && (oPhone === userPhone || oPhone.endsWith(userPhone) || userPhone.endsWith(oPhone))) return true;
-          if (userEmail && oEmail && oEmail === userEmail) return true;
-          if (lastPlacedId && o.orderId === lastPlacedId) return true;
-          return false;
-        });
-
-        return matched;
+        const currentUid = curUser.uid || curUser.id || '';
+        if (!currentUid) return [];
+        // Strict per-account order isolation: only show orders belonging to this exact login UID
+        return allOrders.filter(o => o && (o.userId === currentUid || o.customerUid === currentUid));
       }
 
-      // If guest or no specific user match, check if there is a recently placed order on this browser
+      // Guest session ONLY sees unowned guest order placed in this browser (never any registered user's order)
+      const lastPlacedId = localStorage.getItem('gta_last_order_id') || '';
       if (lastPlacedId) {
-        const recentOrder = allOrders.find(o => o.orderId === lastPlacedId);
+        const recentOrder = allOrders.find(o => o && o.orderId === lastPlacedId && !o.userId && !o.customerUid);
         if (recentOrder) return [recentOrder];
       }
 
       return [];
+    }
+
+    let editingAddressOrderId = '';
+
+    function onEditOrderStateChanged(selectedState, preselectDistrict = '') {
+      const distSelect = document.getElementById('editOrdCity');
+      if (!distSelect) return;
+      distSelect.innerHTML = '';
+      if (!selectedState || !INDIA_STATES_DISTRICTS[selectedState]) {
+        distSelect.innerHTML = '<option value="" disabled selected>-- Pehle State Chunein --</option>';
+        distSelect.disabled = true;
+        distSelect.classList.add('opacity-60');
+        return;
+      }
+      const districts = INDIA_STATES_DISTRICTS[selectedState];
+      distSelect.disabled = false;
+      distSelect.classList.remove('opacity-60');
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.disabled = true;
+      if (!preselectDistrict) defOpt.selected = true;
+      defOpt.textContent = `-- Select District (${districts.length}) --`;
+      distSelect.appendChild(defOpt);
+      districts.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = d;
+        if (preselectDistrict && preselectDistrict.toLowerCase() === d.toLowerCase()) opt.selected = true;
+        distSelect.appendChild(opt);
+      });
+    }
+
+    function openEditOrderAddressModal(orderId) {
+      const orders = getUserOrdersList();
+      const order = orders.find(o => o.orderId === orderId);
+      if (!order) {
+        showToast('Order aapke current login account mein nahi mila.');
+        return;
+      }
+      if ((order.status || 'Pending') !== 'Pending') {
+        showToast('Order confirm/dispatch hone ke baad address edit nahi ho sakta.');
+        return;
+      }
+      editingAddressOrderId = order.orderId;
+      const badge = document.getElementById('editOrderAddrBadge');
+      if (badge) badge.textContent = order.orderId;
+
+      const c = order.customer || {};
+      const cleanPhone = String(c.phone || '').replace(/\D/g, '').slice(-10);
+      const nameEl = document.getElementById('editOrdName');
+      const phoneEl = document.getElementById('editOrdPhone');
+      const pinEl = document.getElementById('editOrdPincode');
+      const landEl = document.getElementById('editOrdLandmark');
+      const addrEl = document.getElementById('editOrdAddress');
+      const stateEl = document.getElementById('editOrdState');
+
+      if (nameEl) nameEl.value = c.name || '';
+      if (phoneEl) phoneEl.value = cleanPhone;
+      if (pinEl) pinEl.value = c.pincode || '';
+      if (landEl) landEl.value = c.landmark || '';
+      if (addrEl) addrEl.value = c.address || '';
+      if (stateEl) {
+        stateEl.value = c.state || '';
+        onEditOrderStateChanged(c.state || '', c.city || '');
+      }
+
+      const modal = document.getElementById('editOrderAddressModal');
+      if (modal) openModal(modal);
+      if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    function closeEditOrderAddressModal() {
+      const modal = document.getElementById('editOrderAddressModal');
+      if (modal) closeModal(modal);
+    }
+
+    async function submitEditOrderAddress(e) {
+      e.preventDefault();
+      if (!editingAddressOrderId) return;
+      const headers = await getAuthBearerHeaders();
+      if (!headers['Authorization']) {
+        showToast('Kripya pehle Sign In karein.');
+        return;
+      }
+      const btn = document.getElementById('btnSaveOrderAddress');
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Saving Order Address...</span>'; }
+
+      try {
+        const payload = {
+          name: document.getElementById('editOrdName').value.trim(),
+          phone: document.getElementById('editOrdPhone').value.trim(),
+          pincode: document.getElementById('editOrdPincode').value.trim(),
+          landmark: document.getElementById('editOrdLandmark').value.trim(),
+          address: document.getElementById('editOrdAddress').value.trim(),
+          state: document.getElementById('editOrdState').value.trim(),
+          city: document.getElementById('editOrdCity').value.trim()
+        };
+        const resp = await fetch((window.__AUTH_API_BASE__ || '') + '/api/user/orders/' + encodeURIComponent(editingAddressOrderId) + '/address', {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) {
+          throw new Error(data.error || 'Address update nahi ho saka.');
+        }
+
+        const allCached = sanitizeStoredOrders();
+        const curUser = getCurrentUser();
+        const curUid = curUser ? (curUser.uid || curUser.id || '') : '';
+        const idx = allCached.findIndex(o => o.orderId === editingAddressOrderId && (!curUid || o.userId === curUid || o.customerUid === curUid));
+        if (idx !== -1 && data.customer) {
+          allCached[idx].customer = data.customer;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(allCached));
+        }
+
+        if (currentTrackedOrder && currentTrackedOrder.orderId === editingAddressOrderId && data.customer) {
+          currentTrackedOrder.customer = data.customer;
+          renderOrderTrackingDetails(currentTrackedOrder, currentTrackedProductIndex || 0);
+        }
+        renderProfileOrders();
+        closeEditOrderAddressModal();
+        showToast('✓ Is order ka delivery address safaltapoorvak change ho gaya!');
+      } catch (err) {
+        showToast('❌ ' + (err.message || 'Address update error.'));
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+          if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+        }
+      }
     }
 
     function renderProfileOrders() {
@@ -6255,11 +6646,17 @@
                   ${isOrderVvip ? `<span class="text-[9px] font-bold text-amber-300 bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded flex items-center gap-1"><i data-lucide="gem" class="w-2.5 h-2.5 text-amber-300"></i> 10% VVIP+ Discount Applied</span>` : ''}
                 </div>
                 <p class="text-[10px] text-[#86868b] truncate max-w-xs">
-                  <i data-lucide="map-pin" class="w-3 h-3 inline mr-1 text-[#F0D9B5]"></i>${escapeHtml(customer.address || '')}, ${escapeHtml(customer.city || '')}, ${escapeHtml(customer.state || '')} - ${escapeHtml(customer.pincode || '')}
+                  <i data-lucide="map-pin" class="w-3 h-3 inline mr-1 text-[#F0D9B5]"></i>${escapeHtml([customer.address, customer.landmark, customer.city, customer.state].filter(Boolean).join(', '))}${customer.pincode ? ` - ${escapeHtml(customer.pincode)}` : ''}
                 </p>
               </div>
 
               <div class="flex flex-wrap items-center gap-2 shrink-0">
+                ${status === 'Pending' && getCurrentUser() ? `
+                  <button type="button" onclick="openEditOrderAddressModal('${safeOidArg}')" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer" title="Change Delivery Address for This Order">
+                    <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                    <span>Change Address</span>
+                  </button>
+                ` : ''}
                 ${(paymentMethod.includes('COD') || paymentMethod.includes('Cash on Delivery')) && status !== 'Cancelled' && status !== 'Delivered' ? `
                   <button type="button" onclick="openCodToUpiModal('${safeOidArg}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-[#F0D9B5]/20 hover:from-emerald-500/30 hover:to-[#F0D9B5]/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all animate-pulse">
                     <i data-lucide="zap" class="w-3.5 h-3.5 text-emerald-400"></i>
@@ -6410,10 +6807,14 @@
           if (data && data.success && Array.isArray(data.orders)) {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(data.orders));
             updateUserOrdersBadge();
+            if (typeof renderProfileOrders === 'function') renderProfileOrders();
           }
         }
       } catch (e) {}
     }
+
+    window.syncUserOrdersFromServer = syncUserOrdersFromServer;
+    window.updateUserOrdersBadge = updateUserOrdersBadge;
 
     // Single clean initialization on load
     function initApp() {
@@ -6425,8 +6826,12 @@
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('new') === '1' || urlParams.get('fresh') === '1') {
           localStorage.removeItem('vicevault_current_user');
+          localStorage.removeItem('vicevault_vvip_active');
+          localStorage.removeItem('vicevault_user_address');
+          localStorage.removeItem('gta_last_order_id');
           localStorage.removeItem(STORAGE_KEY);
           sessionStorage.clear();
+          resetCheckoutAddressForm();
         }
         if (urlParams.get('signup') === '1' || urlParams.get('register') === '1' || urlParams.get('join') === '1') {
           setTimeout(() => {
@@ -6448,6 +6853,14 @@
       if (window.firebaseAuth && typeof window.firebaseAuth.onAuthStateChanged === 'function') {
         window.firebaseAuth.onAuthStateChanged(u => {
           if (u) {
+            const localCur = getCurrentUser();
+            if (localCur && (localCur.uid || localCur.id) && (localCur.uid || localCur.id) !== u.uid) {
+              localStorage.removeItem(STORAGE_KEY);
+              localStorage.removeItem('gta_last_order_id');
+              localStorage.removeItem('vicevault_user_address');
+              localStorage.removeItem('vicevault_vvip_active');
+              resetCheckoutAddressForm();
+            }
             syncUserProfileFromServer(true);
             syncUserOrdersFromServer();
           }
