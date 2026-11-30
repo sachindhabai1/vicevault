@@ -2274,9 +2274,69 @@ const PRE_SHIPPING_EDITABLE_STATUSES = new Set([
   'order confirmed'
 ]);
 
-function isOrderAddressEditableStatus(status) {
+function isOrderPreShippingStatus(status) {
   const norm = String(status || 'Pending').trim().toLowerCase();
   return PRE_SHIPPING_EDITABLE_STATUSES.has(norm);
+}
+
+/**
+ * Shared validator for customer pre-shipping order actions (address edit or cancel).
+ * Strictly enforces Bearer UID ownership and blocks actions once shipping starts or order is already final.
+ */
+async function resolveUserPreShippingOrder(req, { forbiddenError, cancelledError, shippedErrorFn }) {
+  if (!db || !auth) {
+    return { ok: false, status: 503, body: { success: false, error: 'Database service unavailable.' } };
+  }
+  const tokenCheck = await verifyBearerUser(req);
+  if (!tokenCheck.ok) {
+    return { ok: false, status: tokenCheck.status, body: { success: false, error: tokenCheck.error } };
+  }
+
+  const rawParam = decodeURIComponent(String(req.params.orderId || '')).trim();
+  const withoutHash = rawParam.replace(/^#/, '');
+  if (!withoutHash || !/^[A-Za-z0-9_-]{3,40}$/.test(withoutHash)) {
+    return { ok: false, status: 400, body: { success: false, error: 'Valid Order ID format required.' } };
+  }
+
+  const candidates = Array.from(new Set([rawParam, '#' + withoutHash, withoutHash, '#' + withoutHash.toUpperCase(), withoutHash.toUpperCase()]));
+  let matchedSnap = null;
+  for (const cid of candidates) {
+    const snap = await db.collection('orders').doc(cid).get();
+    if (snap.exists) {
+      matchedSnap = snap;
+      break;
+    }
+  }
+  if (!matchedSnap) {
+    return { ok: false, status: 404, body: { success: false, error: 'Order nahi mila.' } };
+  }
+
+  const orderData = matchedSnap.data() || {};
+  const ownerUid = orderData.userId || orderData.customerUid || '';
+  if (!ownerUid || ownerUid !== tokenCheck.uid) {
+    return { ok: false, status: 403, body: { success: false, error: forbiddenError } };
+  }
+
+  const currentStatus = String(orderData.status || orderData.orderStatus || 'Pending').trim();
+  if (!isOrderPreShippingStatus(currentStatus)) {
+    const msg = currentStatus.toLowerCase() === 'cancelled'
+      ? cancelledError
+      : shippedErrorFn(currentStatus);
+    return {
+      ok: false,
+      status: 400,
+      body: { success: false, statusLocked: true, orderStatus: currentStatus, error: msg }
+    };
+  }
+
+  return {
+    ok: true,
+    uid: tokenCheck.uid,
+    matchedSnap,
+    orderData,
+    resolvedOrderId: orderData.orderId || matchedSnap.id,
+    currentStatus
+  };
 }
 
 /**
@@ -2286,47 +2346,16 @@ function isOrderAddressEditableStatus(status) {
  */
 app.put('/api/user/orders/:orderId/address', authLimiter, async (req, res) => {
   try {
-    if (!db || !auth) {
-      return res.status(503).json({ success: false, error: 'Database service unavailable.' });
-    }
-    const tokenCheck = await verifyBearerUser(req);
-    if (!tokenCheck.ok) {
-      return res.status(tokenCheck.status).json({ success: false, error: tokenCheck.error });
-    }
-
-    const rawParam = decodeURIComponent(String(req.params.orderId || '')).trim();
-    const withoutHash = rawParam.replace(/^#/, '');
-    if (!withoutHash || !/^[A-Za-z0-9_-]{3,40}$/.test(withoutHash)) {
-      return res.status(400).json({ success: false, error: 'Valid Order ID format required.' });
+    const resolved = await resolveUserPreShippingOrder(req, {
+      forbiddenError: 'Aap sirf apne khud ke orders ka delivery address badal sakte hain.',
+      cancelledError: 'Yeh order cancel ho chuka hai; ab iska delivery address change nahi ho sakta.',
+      shippedErrorFn: (st) => `Yeh order "${st}" ho chuka hai — shipping start hone ke baad delivery address change nahi ho sakta.`
+    });
+    if (!resolved.ok) {
+      return res.status(resolved.status).json(resolved.body);
     }
 
-    const candidates = Array.from(new Set([rawParam, '#' + withoutHash, withoutHash, '#' + withoutHash.toUpperCase(), withoutHash.toUpperCase()]));
-    let matchedSnap = null;
-    for (const cid of candidates) {
-      const snap = await db.collection('orders').doc(cid).get();
-      if (snap.exists) {
-        matchedSnap = snap;
-        break;
-      }
-    }
-    if (!matchedSnap) {
-      return res.status(404).json({ success: false, error: 'Order nahi mila.' });
-    }
-
-    const orderData = matchedSnap.data() || {};
-    const ownerUid = orderData.userId || orderData.customerUid || '';
-    if (!ownerUid || ownerUid !== tokenCheck.uid) {
-      return res.status(403).json({ success: false, error: 'Aap sirf apne khud ke orders ka delivery address badal sakte hain.' });
-    }
-
-    const currentStatus = String(orderData.status || orderData.orderStatus || 'Pending').trim();
-    if (!isOrderAddressEditableStatus(currentStatus)) {
-      const msg = currentStatus.toLowerCase() === 'cancelled'
-        ? 'Yeh order cancel ho chuka hai; ab iska delivery address change nahi ho sakta.'
-        : `Yeh order "${currentStatus}" ho chuka hai — shipping start hone ke baad delivery address change nahi ho sakta.`;
-      return res.status(400).json({ success: false, statusLocked: true, orderStatus: currentStatus, error: msg });
-    }
-
+    const { matchedSnap, orderData, resolvedOrderId, currentStatus } = resolved;
     const body = req.body || {};
     const existingCust = orderData.customer && typeof orderData.customer === 'object' ? orderData.customer : {};
     const cleanName = String(body.name !== undefined ? body.name : (existingCust.name || '')).trim().slice(0, 120);
@@ -2367,7 +2396,7 @@ app.put('/api/user/orders/:orderId/address', authLimiter, async (req, res) => {
 
     return res.json({
       success: true,
-      orderId: orderData.orderId || matchedSnap.id,
+      orderId: resolvedOrderId,
       status: currentStatus,
       customer: updatedCustomer,
       message: 'Is order ka delivery address shipping se pehle safaltapoorvak change ho gaya!'
@@ -2375,6 +2404,90 @@ app.put('/api/user/orders/:orderId/address', authLimiter, async (req, res) => {
   } catch (error) {
     console.error('❌ [Order Address Update Error]:', error);
     return res.status(500).json({ success: false, error: 'Order delivery address update karne mein samasya aayi.' });
+  }
+});
+
+/**
+ * POST /api/user/orders/:orderId/cancel
+ * Allows an authenticated customer to cancel their own order right up until shipping starts
+ * (Pending, Confirmed, Processing, Packing). Once Shipped / Dispatched / Out for Delivery / Delivered, blocked.
+ */
+app.post('/api/user/orders/:orderId/cancel', authLimiter, async (req, res) => {
+  try {
+    const resolved = await resolveUserPreShippingOrder(req, {
+      forbiddenError: 'Aap sirf apne khud ke orders hi cancel kar sakte hain.',
+      cancelledError: 'Yeh order pehle hi cancel ho chuka hai.',
+      shippedErrorFn: (st) => `Yeh order "${st}" ho chuka hai — shipping start hone ke baad order cancel nahi ho sakta.`
+    });
+    if (!resolved.ok) {
+      return res.status(resolved.status).json(resolved.body);
+    }
+
+    const { uid, matchedSnap, orderData, resolvedOrderId } = resolved;
+    const rawReason = String((req.body && req.body.reason) || '').trim().slice(0, 200);
+    const cleanReason = rawReason || 'Customer cancelled before shipping';
+    const paymentMethod = String(orderData.paymentMethod || '');
+    const isPrepaid = paymentMethod.toLowerCase().includes('upi') || paymentMethod.toLowerCase().includes('online');
+    const cancelTrackingLocation = isPrepaid
+      ? 'Order cancelled by customer before shipping. Prepaid refund (if applicable) will be processed in 3–5 business days.'
+      : 'Order cancelled by customer before shipping.';
+
+    await matchedSnap.ref.set({
+      status: 'Cancelled',
+      orderStatus: 'Cancelled',
+      cancelledByCustomer: true,
+      cancelReason: cleanReason,
+      cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+      trackingLocation: cancelTrackingLocation,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+
+    // Clean up pending/checkout-linked ₹69 VVIP+ pass tied strictly to this cancelled order
+    let updatedUserVvip = null;
+    if (Number(orderData.vvipPassFee) >= 69 && uid) {
+      try {
+        const [userSnap, passSnap] = await Promise.all([
+          db.collection('users').doc(uid).get(),
+          db.collection('vvipPasses').doc(uid).get()
+        ]);
+        const userDoc = userSnap.exists ? (userSnap.data() || {}) : {};
+        const passDoc = passSnap.exists ? (passSnap.data() || {}) : {};
+        const linkedToThisOrder = userDoc.vvipOrderId === resolvedOrderId || passDoc.orderId === resolvedOrderId;
+        if (linkedToThisOrder && userDoc.vvipTransactionId !== 'ADMIN-GRANTED') {
+          await db.collection('users').doc(uid).set({
+            isVvip: false,
+            vvipStatus: 'none',
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          }, { merge: true });
+          await db.collection('vvipPasses').doc(uid).set({
+            status: 'cancelled',
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          }, { merge: true });
+          memoryStore.users.set(uid, {
+            ...(memoryStore.users.get(uid) || {}),
+            isVvip: false,
+            vvipStatus: 'none'
+          });
+          updatedUserVvip = { isVvip: false, vvipStatus: 'none' };
+        }
+      } catch (vvipErr) {
+        console.warn('Cancel order VVIP cleanup notice:', vvipErr.message);
+      }
+    }
+
+    return res.json({
+      success: true,
+      orderId: resolvedOrderId,
+      status: 'Cancelled',
+      cancelledByCustomer: true,
+      cancelReason: cleanReason,
+      trackingLocation: cancelTrackingLocation,
+      vvipUpdate: updatedUserVvip,
+      message: `Order ${resolvedOrderId} shipping se pehle safaltapoorvak cancel ho gaya.`
+    });
+  } catch (error) {
+    console.error('❌ [Order Cancel Error]:', error);
+    return res.status(500).json({ success: false, error: 'Order cancel karne mein samasya aayi. Kripya dobara try karein.' });
   }
 });
 
@@ -2428,6 +2541,8 @@ app.get('/api/orders/:orderId', trackingLimiter, async (req, res) => {
         total: Number(d.total) || 0,
         paymentMethod: d.paymentMethod || 'Cash on Delivery (COD)',
         status: d.status || d.orderStatus || 'Pending',
+        cancelledByCustomer: Boolean(d.cancelledByCustomer),
+        cancelReason: d.cancelReason || '',
         courier: d.courier || d.trackingCourier || 'Delhivery Express',
         trackingNumber: d.trackingNumber || '',
         trackingLocation: d.trackingLocation || '',
