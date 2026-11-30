@@ -339,15 +339,15 @@
         <div class="relative" id="userNavContainer">
           <!-- Logged-out Login/Register Button -->
           <div id="userLoginBtn" class="flex items-center gap-1.5">
-            <button type="button" onclick="openAuthModal('login')" class="flex items-center gap-1 text-[11px] sm:text-xs text-white/95 hover:text-white py-1.5 px-2.5 sm:px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-[#F0D9B5]/35 font-semibold transition-all cursor-pointer" title="Purana Account Wapas Login Karein">
+            <button type="button" onclick="openAuthModal('login')" class="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#f5f5f7] hover:text-[#F0D9B5] py-1.5 px-2.5 sm:px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.14] hover:border-[#F0D9B5]/40 font-medium transition-all cursor-pointer" title="Sign In to Existing Account & View Past Orders">
               <i data-lucide="log-in" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
-              <span class="sm:hidden">Old Account</span>
-              <span class="hidden sm:inline">Purana Account</span>
+              <span class="sm:hidden">Sign In</span>
+              <span class="hidden sm:inline">Member Sign In</span>
             </button>
-            <button type="button" onclick="openAuthModal('register')" class="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#1A1A1F] bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] py-1.5 px-2.5 sm:px-3.5 rounded-full font-bold shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer">
+            <button type="button" onclick="openAuthModal('register')" class="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#1A1A1F] bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] py-1.5 px-3 sm:px-4 rounded-full font-bold shadow-md shadow-[#F0D9B5]/15 hover:brightness-105 active:scale-95 transition-all cursor-pointer">
               <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
-              <span class="sm:hidden">Sign Up</span>
-              <span class="hidden sm:inline">Naya Account</span>
+              <span class="sm:hidden">Join VIP</span>
+              <span class="hidden sm:inline">Create Account</span>
             </button>
           </div>
 
@@ -811,23 +811,29 @@
         <!-- DELIVERY ADDRESS MODE SELECTOR (SAME SAVED ADDRESS OR DIFFERENT ADDRESS PER ORDER) -->
         <div id="checkoutAddressSelectorBox" class="hidden apple-glass-inner p-3.5 rounded-2xl border border-[#F0D9B5]/25 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-bold text-[#F0D9B5] flex items-center gap-1.5">
+            <span class="text-[11px] font-semibold text-[#F0D9B5] flex items-center gap-1.5 tracking-wide uppercase">
               <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
-              <span>Is Order Ka Delivery Address Chunein</span>
+              <span>Delivery Destination</span>
             </span>
-            <span class="text-[9px] text-[#86868b]">Har order alag address par bhej sakte hain</span>
+            <span class="text-[9px] font-medium text-[#86868b] bg-white/[0.05] px-2 py-0.5 rounded-full border border-white/[0.08]">Per-Order Flexible</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button type="button" id="btnCheckoutUseSavedAddr" onclick="setCheckoutAddressMode('saved')" class="py-2 px-3 rounded-xl text-[11px] font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-              <i data-lucide="home" class="w-3.5 h-3.5"></i>
-              <span>Purana Saved Address</span>
+            <button type="button" id="btnCheckoutUseSavedAddr" onclick="setCheckoutAddressMode('saved')" class="p-2.5 rounded-xl text-left transition-all bg-[#F0D9B5] text-[#1A1A1F] ring-1 ring-[#F0D9B5] shadow-md shadow-[#F0D9B5]/15 flex items-start gap-2 cursor-pointer">
+              <i data-lucide="home" class="w-4 h-4 mt-0.5 shrink-0"></i>
+              <div class="min-w-0">
+                <p class="text-[11px] font-bold leading-tight">Saved Address</p>
+                <p class="text-[9px] opacity-75 mt-0.5">Use account default</p>
+              </div>
             </button>
-            <button type="button" id="btnCheckoutUseCustomAddr" onclick="setCheckoutAddressMode('custom')" class="py-2 px-3 rounded-xl text-[11px] font-semibold transition-all bg-black/50 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/50 flex items-center justify-center gap-1.5 cursor-pointer">
-              <i data-lucide="navigation" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
-              <span>Naya / Alag Address</span>
+            <button type="button" id="btnCheckoutUseCustomAddr" onclick="setCheckoutAddressMode('custom')" class="p-2.5 rounded-xl text-left transition-all bg-black/45 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/45 flex items-start gap-2 cursor-pointer">
+              <i data-lucide="navigation" class="w-4 h-4 mt-0.5 shrink-0"></i>
+              <div class="min-w-0">
+                <p class="text-[11px] font-semibold leading-tight">New / Other Address</p>
+                <p class="text-[9px] opacity-75 mt-0.5">For this order only</p>
+              </div>
             </button>
           </div>
-          <p id="checkoutSavedAddrPreview" class="text-[10px] text-[#86868b] bg-black/40 px-2.5 py-1.5 rounded-lg border border-white/[0.06] truncate"></p>
+          <p id="checkoutSavedAddrPreview" class="text-[10px] text-[#f5f5f7]/80 bg-black/45 px-3 py-2 rounded-xl border border-white/[0.07] leading-snug"></p>
         </div>
 
         <div>
@@ -1248,22 +1254,26 @@
           <span class="text-[#86868b]">UPI Ref / UTR:</span>
           <span id="successOrderUtr" class="font-mono text-[#F0D9B5] font-semibold"></span>
         </div>
-        <div id="successAddressRow" class="pt-1.5 border-t border-white/[0.08] space-y-1.5">
+        <div id="successAddressRow" class="pt-2.5 border-t border-white/[0.08] space-y-2">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="text-[#86868b] text-[11px]">Delivery Address:</span>
-            <div class="flex items-center gap-1.5">
-              <button type="button" id="btnSuccessChangeOrderAddress" onclick="openEditOrderAddressModal(lastPlacedOrderId || localStorage.getItem('gta_last_order_id'))" class="hidden px-2.5 py-1 rounded-lg bg-[#F0D9B5]/15 hover:bg-[#F0D9B5]/25 border border-[#F0D9B5]/35 text-[#F0D9B5] text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all">
-                <i data-lucide="edit-3" class="w-3 h-3"></i>
-                <span>Change Address</span>
-              </button>
-              <button type="button" id="btnSuccessCancelOrder" onclick="openCancelOrderModal(lastPlacedOrderId || localStorage.getItem('gta_last_order_id'))" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all">
-                <i data-lucide="x-circle" class="w-3 h-3"></i>
-                <span>Cancel Order</span>
-              </button>
-            </div>
+            <span class="text-[10px] font-semibold text-[#F0D9B5] uppercase tracking-wider flex items-center gap-1">
+              <i data-lucide="map-pin" class="w-3 h-3"></i>
+              <span>Delivering To</span>
+            </span>
+            <span class="text-[9px] font-medium text-[#86868b] bg-white/[0.05] px-2 py-0.5 rounded-full border border-white/[0.08]">Editable Until Shipped</span>
           </div>
-          <p id="successOrderAddress" class="text-[11px] text-white/90 leading-snug"></p>
-          <p class="text-[10px] text-[#86868b]">Order shipping hone se pehle tak aap delivery address change ya order cancel kar sakte hain.</p>
+          <p id="successOrderAddress" class="text-[11px] text-white/95 bg-black/35 px-3 py-2 rounded-xl border border-white/[0.06] leading-relaxed"></p>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btnSuccessChangeOrderAddress" onclick="openEditOrderAddressModal(lastPlacedOrderId || localStorage.getItem('gta_last_order_id'))" class="hidden px-3 py-2 rounded-xl bg-[#F0D9B5]/12 hover:bg-[#F0D9B5]/22 border border-[#F0D9B5]/35 text-[#F0D9B5] text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all">
+              <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+              <span>Edit Address</span>
+            </button>
+            <button type="button" id="btnSuccessCancelOrder" onclick="openCancelOrderModal(lastPlacedOrderId || localStorage.getItem('gta_last_order_id'))" class="hidden px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all">
+              <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+              <span>Cancel Order</span>
+            </button>
+          </div>
+          <p class="text-[10px] text-[#86868b]">Shipping start hone se pehle aap address change ya order cancel kar sakte hain.</p>
         </div>
         <div class="flex items-center gap-1.5 pt-1.5 border-t border-white/[0.08] text-[10px] text-emerald-400 font-medium">
           <i data-lucide="zap" class="w-3.5 h-3.5 flex-shrink-0"></i>
@@ -1582,24 +1592,33 @@
           </div>
 
           <!-- Delivery Address & Recipient -->
-          <div class="apple-glass-inner p-4 rounded-2xl space-y-1 text-xs">
+          <div class="apple-glass-inner p-4 rounded-2xl border border-white/[0.08] space-y-2.5 text-xs">
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <p class="text-[10px] text-[#F0D9B5] font-bold uppercase tracking-wider">Delivering To</p>
+              <p class="text-[10px] text-[#F0D9B5] font-bold uppercase tracking-wider flex items-center gap-1">
+                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                <span>Delivering To</span>
+              </p>
               <div class="flex items-center gap-1.5 flex-wrap">
-                <button type="button" id="trackEditOrderAddressBtn" class="hidden px-2.5 py-1 rounded-lg bg-[#F0D9B5]/15 hover:bg-[#F0D9B5]/25 border border-[#F0D9B5]/35 text-[#F0D9B5] text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all">
+                <button type="button" id="trackEditOrderAddressBtn" class="hidden px-2.5 py-1 rounded-lg bg-[#F0D9B5]/12 hover:bg-[#F0D9B5]/22 border border-[#F0D9B5]/35 text-[#F0D9B5] text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-all">
                   <i data-lucide="edit-3" class="w-3 h-3"></i>
-                  <span>Change Address</span>
+                  <span>Edit Address</span>
                 </button>
-                <button type="button" id="trackCancelOrderBtn" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all">
+                <button type="button" id="trackCancelOrderBtn" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-all">
                   <i data-lucide="x-circle" class="w-3 h-3"></i>
                   <span>Cancel Order</span>
                 </button>
-                <span id="trackAddressLockedBadge" class="hidden px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/[0.1] text-[#86868b] text-[10px] font-medium">🔒 Shipped — Locked</span>
+                <span id="trackAddressLockedBadge" class="hidden px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-[#86868b] text-[10px] font-medium">🔒 Shipped — Locked</span>
               </div>
             </div>
-            <p class="text-white font-semibold" id="trackResCustomerName"></p>
-            <p class="text-[#86868b]" id="trackResCustomerAddress"></p>
-            <p class="text-[#86868b]">Phone: <strong class="text-white font-mono" id="trackResCustomerPhone"></strong></p>
+            <div class="space-y-0.5">
+              <p class="text-white font-semibold" id="trackResCustomerName"></p>
+              <p class="text-[#86868b] leading-relaxed" id="trackResCustomerAddress"></p>
+              <p class="text-[#86868b] pt-0.5">Phone: <strong class="text-white font-mono" id="trackResCustomerPhone"></strong></p>
+            </div>
+            <p id="trackPreShippingHint" class="hidden text-[10px] text-[#F0D9B5]/80 pt-1.5 border-t border-white/[0.06] flex items-center gap-1">
+              <i data-lucide="info" class="w-3 h-3 shrink-0"></i>
+              <span>Pre-shipping window active — edit address or cancel anytime before dispatch</span>
+            </p>
           </div>
 
         </div>
@@ -1980,17 +1999,22 @@
   </div>
 
   <!-- PER-ORDER DELIVERY ADDRESS EDITOR MODAL (BEFORE SHIPPING) -->
-  <div id="editOrderAddressModal" onclick="if(event.target === this) closeEditOrderAddressModal()" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 bg-black/90 backdrop-blur-2xl opacity-0 pointer-events-none invisible overflow-y-auto transition-all duration-300">
+  <div id="editOrderAddressModal" onclick="if(event.target === this) closeEditOrderAddressModal()" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-3.5 sm:p-4 bg-black/90 backdrop-blur-2xl opacity-0 pointer-events-none invisible overflow-y-auto transition-all duration-300">
     <div class="relative w-full max-w-md apple-glass-panel rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#F0D9B5]/35 overflow-y-auto max-h-[92vh] my-auto space-y-4 text-left text-xs z-10" onclick="event.stopPropagation();">
-      <div class="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-        <div>
-          <div class="flex items-center gap-2">
-            <h3 class="text-sm sm:text-base font-bold text-white">Change Delivery Address</h3>
-            <span id="editOrderAddrBadge" class="text-[10px] font-mono text-[#F0D9B5] bg-[#F0D9B5]/15 border border-[#F0D9B5]/35 px-2 py-0.5 rounded-full">#GTA-000000</span>
+      <div class="flex items-start justify-between gap-3 pb-3.5 border-b border-white/[0.08]">
+        <div class="flex items-start gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-[#F0D9B5]/15 border border-[#F0D9B5]/35 flex items-center justify-center text-[#F0D9B5] shrink-0">
+            <i data-lucide="map-pin" class="w-4 h-4"></i>
           </div>
-          <p class="text-[10px] text-[#86868b] mt-0.5">Order shipping hone se pehle tak sirf is order ka address change kar sakte hain — baaki orders aur profile safe rahenge.</p>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-sm sm:text-base font-bold text-white tracking-tight">Update Delivery Address</h3>
+              <span id="editOrderAddrBadge" class="text-[10px] font-mono text-[#F0D9B5] bg-[#F0D9B5]/12 border border-[#F0D9B5]/30 px-2 py-0.5 rounded-full">#GTA-000000</span>
+            </div>
+            <p class="text-[10px] text-[#86868b] mt-0.5 leading-relaxed">Updates this order only — available until shipment begins.</p>
+          </div>
         </div>
-        <button type="button" onclick="closeEditOrderAddressModal()" class="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-[#86868b] hover:text-white flex items-center justify-center cursor-pointer">
+        <button type="button" onclick="closeEditOrderAddressModal()" class="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-[#86868b] hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
@@ -1998,35 +2022,35 @@
       <form id="editOrderAddressForm" onsubmit="submitEditOrderAddress(event)" class="space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block font-medium text-[#f5f5f7] mb-1">Recipient Full Name *</label>
-            <input type="text" id="editOrdName" required placeholder="Full Name" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+            <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">Recipient Full Name *</label>
+            <input type="text" id="editOrdName" required placeholder="Full Name" class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
           </div>
           <div>
-            <label class="block font-medium text-[#f5f5f7] mb-1">Recipient Phone *</label>
-            <input type="tel" id="editOrdPhone" required pattern="[0-9]{10}" maxlength="10" placeholder="10-digit Mobile" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+            <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">Recipient Phone *</label>
+            <input type="tel" id="editOrdPhone" required pattern="[0-9]{10}" maxlength="10" placeholder="10-digit Mobile" class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
           </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block font-medium text-[#f5f5f7] mb-1">Pincode *</label>
-            <input type="text" id="editOrdPincode" required pattern="[0-9]{6}" maxlength="6" placeholder="e.g. 302001" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+            <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">Pincode *</label>
+            <input type="text" id="editOrdPincode" required pattern="[0-9]{6}" maxlength="6" placeholder="e.g. 302001" class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
           </div>
           <div>
-            <label class="block font-medium text-[#f5f5f7] mb-1">Landmark (Optional)</label>
-            <input type="text" id="editOrdLandmark" maxlength="150" placeholder="Nearby landmark" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
+            <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">Landmark (Optional)</label>
+            <input type="text" id="editOrdLandmark" maxlength="150" placeholder="Nearby landmark" class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]">
           </div>
         </div>
 
         <div>
-          <label class="block font-medium text-[#f5f5f7] mb-1">Street / House Address *</label>
-          <textarea id="editOrdAddress" required rows="2" placeholder="House/Flat No, Building, Street" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]"></textarea>
+          <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">Street / House Address *</label>
+          <textarea id="editOrdAddress" required rows="2" placeholder="House/Flat No, Building, Street" class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-[#F0D9B5]"></textarea>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block font-medium text-[#f5f5f7] mb-1">State *</label>
-            <select id="editOrdState" required onchange="onEditOrderStateChanged(this.value)" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] text-xs cursor-pointer">
+            <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">State *</label>
+            <select id="editOrdState" required onchange="onEditOrderStateChanged(this.value)" class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] text-xs cursor-pointer">
               <option value="" disabled selected>-- Select State --</option>
               <option value="Andaman and Nicobar">Andaman and Nicobar</option>
               <option value="Andhra Pradesh">Andhra Pradesh</option>
@@ -2067,16 +2091,16 @@
             </select>
           </div>
           <div>
-            <label class="block font-medium text-[#f5f5f7] mb-1">District *</label>
-            <select id="editOrdCity" required disabled class="w-full px-3 py-2 apple-glass-input rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] text-xs opacity-60">
+            <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">District *</label>
+            <select id="editOrdCity" required disabled class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] text-xs opacity-60">
               <option value="" disabled selected>-- Pehle State Chunein --</option>
             </select>
           </div>
         </div>
 
-        <button type="submit" id="btnSaveOrderAddress" class="w-full py-3 rounded-2xl apple-glass-btn-primary text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer">
+        <button type="submit" id="btnSaveOrderAddress" class="w-full py-3 rounded-full apple-glass-btn-primary text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-[#F0D9B5]/20 cursor-pointer hover:scale-[1.01] transition-all">
           <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-          <span>Update Order Delivery Address</span>
+          <span>Save Updated Address</span>
         </button>
       </form>
     </div>
@@ -2085,25 +2109,30 @@
   <!-- PRE-SHIPPING ORDER CANCELLATION MODAL -->
   <div id="cancelOrderConfirmModal" onclick="if(event.target === this) closeCancelOrderModal()" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-3.5 sm:p-4 bg-black/90 backdrop-blur-2xl opacity-0 pointer-events-none invisible overflow-y-auto transition-all duration-300">
     <div class="relative w-full max-w-md apple-glass-panel rounded-3xl p-5 sm:p-6 shadow-2xl border border-rose-500/35 overflow-y-auto max-h-[92vh] my-auto space-y-4 text-left text-xs z-10" onclick="event.stopPropagation();">
-      <div class="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-        <div>
-          <div class="flex items-center gap-2">
-            <h3 class="text-sm sm:text-base font-bold text-white">Order Cancel Karein</h3>
-            <span id="cancelOrderModalBadge" class="text-[10px] font-mono text-rose-300 bg-rose-500/15 border border-rose-500/35 px-2 py-0.5 rounded-full">#GTA-000000</span>
+      <div class="flex items-start justify-between gap-3 pb-3.5 border-b border-white/[0.08]">
+        <div class="flex items-start gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400 shrink-0">
+            <i data-lucide="x-circle" class="w-4 h-4"></i>
           </div>
-          <p class="text-[10px] text-[#86868b] mt-0.5">Order shipping hone se pehle aap ise cancel kar sakte hain.</p>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-sm sm:text-base font-bold text-white tracking-tight">Cancel Order</h3>
+              <span id="cancelOrderModalBadge" class="text-[10px] font-mono text-rose-300 bg-rose-500/12 border border-rose-500/30 px-2 py-0.5 rounded-full">#GTA-000000</span>
+            </div>
+            <p class="text-[10px] text-[#86868b] mt-0.5 leading-relaxed">Pre-shipping cancellation available before dispatch.</p>
+          </div>
         </div>
-        <button type="button" onclick="closeCancelOrderModal()" class="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-[#86868b] hover:text-white flex items-center justify-center cursor-pointer">
+        <button type="button" onclick="closeCancelOrderModal()" class="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.15] text-[#86868b] hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <div id="cancelOrderModalSummary" class="p-3 rounded-2xl bg-black/50 border border-white/[0.08] text-white/90 text-[11px] space-y-1"></div>
+      <div id="cancelOrderModalSummary" class="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] text-white/90 text-[11px] space-y-1"></div>
 
       <form id="cancelOrderConfirmForm" onsubmit="submitCancelOrder(event)" class="space-y-3">
         <div>
-          <label class="block font-medium text-[#f5f5f7] mb-1">Cancel Karne Ka Reason (Optional)</label>
-          <select id="cancelOrderReasonSelect" class="w-full px-3 py-2 apple-glass-input rounded-xl text-white focus:outline-none focus:border-rose-400 text-xs cursor-pointer">
+          <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">Reason for Cancellation (Optional)</label>
+          <select id="cancelOrderReasonSelect" class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white focus:outline-none focus:border-rose-400 text-xs cursor-pointer">
             <option value="Plan badal gaya / Abhi nahi chahiye">Plan badal gaya / Abhi nahi chahiye</option>
             <option value="Galti se order place ho gaya">Galti se order place ho gaya</option>
             <option value="Product ya Quantity change karni hai">Product ya Quantity change karni hai</option>
@@ -2113,21 +2142,22 @@
         </div>
 
         <div>
-          <label class="block font-medium text-[#f5f5f7] mb-1">Additional Note (Optional)</label>
-          <input type="text" id="cancelOrderReasonInput" maxlength="160" placeholder="Agar koi khaas wajah ho to yahan likhein..." class="w-full px-3 py-2 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-rose-400 text-xs">
+          <label class="block text-[11px] font-medium text-[#f5f5f7] mb-1">Additional Note (Optional)</label>
+          <input type="text" id="cancelOrderReasonInput" maxlength="160" placeholder="Koi optional note likh sakte hain..." class="w-full px-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] focus:outline-none focus:border-rose-400 text-xs">
         </div>
 
-        <div class="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[10px] text-rose-200/90 leading-relaxed">
-          ⚠️ Confirm karte hi yeh order cancel ho jayega. Agar prepaid UPI order hai to refund 3–5 business days me process ho jayega.
+        <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[10px] text-rose-200/90 leading-relaxed flex items-start gap-2">
+          <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5"></i>
+          <span>Confirm karte hi order turant cancel ho jayega. Agar UPI prepaid hai to refund 3–5 business days me process ho jayega.</span>
         </div>
 
-        <div class="flex flex-col sm:flex-row gap-2 pt-1">
-          <button type="button" onclick="closeCancelOrderModal()" class="w-full py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white font-semibold text-xs cursor-pointer">
-            Order Rakhein (Back)
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          <button type="button" onclick="closeCancelOrderModal()" class="w-full py-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-white font-semibold text-xs cursor-pointer transition-colors">
+            Keep Order
           </button>
-          <button type="submit" id="btnConfirmCancelOrder" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 hover:brightness-110 text-white font-bold text-xs shadow-lg shadow-rose-500/25 flex items-center justify-center gap-1.5 cursor-pointer">
-            <i data-lucide="x-circle" class="w-4 h-4"></i>
-            <span>Confirm Cancel Order</span>
+          <button type="submit" id="btnConfirmCancelOrder" class="w-full py-2.5 rounded-full bg-gradient-to-r from-rose-600 to-rose-500 hover:brightness-110 text-white font-bold text-xs shadow-lg shadow-rose-500/25 flex items-center justify-center gap-1.5 cursor-pointer transition-all">
+            <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+            <span>Confirm Cancel</span>
           </button>
         </div>
       </form>
@@ -2323,15 +2353,15 @@
         </div>
       </div>
 
-      <!-- Mode Tabs: Register (Naya Account) vs Purana Account Login -->
-      <div id="authTabsContainer" class="grid grid-cols-2 gap-1.5 p-1 bg-black/60 rounded-xl border border-white/[0.08] text-xs">
-        <button type="button" id="authTabRegister" onclick="switchAuthMode('register')" class="py-2.5 rounded-lg font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-          <i data-lucide="user-plus" class="w-4 h-4"></i>
-          <span>Naya Account (Sign Up)</span>
+      <!-- Mode Tabs: Create Account vs Returning Member Sign In -->
+      <div id="authTabsContainer" class="grid grid-cols-2 gap-1.5 p-1 bg-black/55 rounded-2xl border border-white/[0.08] text-xs">
+        <button type="button" id="authTabRegister" onclick="switchAuthMode('register')" class="py-2.5 rounded-xl font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+          <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+          <span>Create Account</span>
         </button>
-        <button type="button" id="authTabLogin" onclick="switchAuthMode('login')" class="py-2.5 rounded-lg font-medium text-[#86868b] hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer">
-          <i data-lucide="log-in" class="w-4 h-4"></i>
-          <span>Purana Account Login</span>
+        <button type="button" id="authTabLogin" onclick="switchAuthMode('login')" class="py-2.5 rounded-xl font-medium text-[#86868b] hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+          <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+          <span>Returning Member</span>
         </button>
       </div>
 
@@ -2475,146 +2505,156 @@
         </div>
       </form>
 
-      <!-- LOGIN FORM (PURANA ACCOUNT WAPAS LOGIN: USER NAME + EMAIL ID + EMAIL OTP + PASSWORD) -->
-      <form id="loginForm" onsubmit="handleUserLogin(event)" class="hidden space-y-3 text-left text-xs">
-        <div class="p-2.5 rounded-xl bg-[#F0D9B5]/10 border border-[#F0D9B5]/30 flex items-center justify-between gap-2 text-[10px]">
-          <span class="text-[#F0D9B5] font-semibold flex items-center gap-1.5">
-            <i data-lucide="history" class="w-3.5 h-3.5 flex-shrink-0"></i>
-            <span>Purana account aur uske sare purane orders wapas payein</span>
+      <!-- LOGIN FORM (RETURNING MEMBER: USER NAME + EMAIL ID + EMAIL OTP + PASSWORD) -->
+      <form id="loginForm" onsubmit="handleUserLogin(event)" class="hidden space-y-3.5 text-left text-xs">
+        <div class="px-3 py-2.5 rounded-xl bg-white/[0.03] border border-[#F0D9B5]/20 flex items-center justify-between gap-2 text-[10px]">
+          <span class="text-[#F0D9B5] font-medium flex items-center gap-1.5">
+            <i data-lucide="history" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>Restore your account &amp; complete order history</span>
           </span>
-          <button type="button" id="loginChangeCredsBtn" onclick="window.resetLoginOtpVerification(false)" class="hidden text-white/80 hover:text-white underline font-bold flex-shrink-0 cursor-pointer">Change</button>
+          <button type="button" id="loginChangeCredsBtn" onclick="window.resetLoginOtpVerification(false)" class="hidden px-2 py-0.5 rounded-md bg-white/[0.08] hover:bg-white/[0.15] text-white/90 hover:text-white text-[10px] font-semibold shrink-0 cursor-pointer transition-colors">Edit</button>
         </div>
 
-        <!-- 1. USER NAME -->
+        <!-- 01. USER NAME -->
         <div>
-          <label class="block text-[11px] font-semibold text-white/90 mb-1">1. User Name *</label>
+          <label class="flex items-center gap-1.5 text-[11px] font-semibold text-white/90 mb-1.5">
+            <span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#F0D9B5]/15 text-[#F0D9B5] font-mono text-[10px] font-bold border border-[#F0D9B5]/25">01</span>
+            <span>User Name *</span>
+          </label>
           <div class="relative">
-            <i data-lucide="user" class="absolute left-3.5 top-3 w-4 h-4 text-[#86868b]"></i>
-            <input type="text" id="loginUsername" required placeholder="Apna Purana User Name dalein" class="w-full pl-10 pr-3.5 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+            <i data-lucide="user" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#86868b]"></i>
+            <input type="text" id="loginUsername" required placeholder="Apna registered User Name dalein" class="w-full pl-10 pr-3.5 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5] transition-colors">
           </div>
-          <p class="text-[9px] text-[#86868b] mt-0.5">Account banate waqt jo User Name rakha tha wahi dalein</p>
+          <p class="text-[10px] text-[#86868b] mt-1">Sign up ke waqt jo User Name rakha tha wahi enter karein</p>
         </div>
 
-        <!-- 2. EMAIL ID + SEND OTP -->
+        <!-- 02. EMAIL ID + SEND OTP -->
         <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="block text-[11px] font-semibold text-white/90">2. Email ID *</label>
-            <span id="loginEmailStatusBadge" class="hidden inline-flex items-center gap-1 text-[9px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="flex items-center gap-1.5 text-[11px] font-semibold text-white/90">
+              <span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#F0D9B5]/15 text-[#F0D9B5] font-mono text-[10px] font-bold border border-[#F0D9B5]/25">02</span>
+              <span>Email ID *</span>
+            </label>
+            <span id="loginEmailStatusBadge" class="hidden inline-flex items-center gap-1 text-[9px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/25">
               <i data-lucide="check" class="w-2.5 h-2.5"></i>
               <span>OTP Verified ✓</span>
             </span>
           </div>
           <div class="relative flex items-center">
-            <i data-lucide="mail" class="absolute left-3 top-3 w-3.5 h-3.5 text-[#86868b]"></i>
-            <input type="email" id="loginEmail" required placeholder="Purani Email ID (name@email.com)" class="w-full pl-9 pr-24 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
-            <button type="button" id="btnSendLoginOtp" onclick="window.sendOtpFromLoginForm()" class="absolute right-1.5 top-1.5 px-2.5 py-1.5 bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-110 text-[#1A1A1F] text-[10px] font-extrabold rounded-lg transition-all shadow flex items-center gap-1 cursor-pointer active:scale-95">
+            <i data-lucide="mail" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#86868b]"></i>
+            <input type="email" id="loginEmail" required placeholder="name@email.com" class="w-full pl-10 pr-24 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5] transition-colors">
+            <button type="button" id="btnSendLoginOtp" onclick="window.sendOtpFromLoginForm()" class="absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-105 text-[#1A1A1F] text-[10px] font-bold rounded-lg transition-all shadow-sm flex items-center gap-1 cursor-pointer active:scale-95">
               <span id="btnSendLoginOtpText">Send OTP</span>
               <i data-lucide="send" class="w-2.5 h-2.5"></i>
             </button>
           </div>
-          <p id="loginEmailHelperText" class="text-[9px] text-[#86868b] mt-0.5">Purane email par aane wale OTP ke liye "Send OTP" par tap karein</p>
+          <p id="loginEmailHelperText" class="text-[10px] text-[#86868b] mt-1">Apni email par 6-digit verification code paane ke liye Send OTP dabaiye</p>
         </div>
 
-        <!-- 3. EMAIL ID PAR AANE WALE OTP -->
-        <div id="loginInlineOtpSection" class="p-3.5 rounded-2xl bg-gradient-to-b from-white/[0.05] to-black/80 border border-[#F0D9B5]/40 space-y-2.5 transition-all">
-          <div class="flex items-center justify-between">
+        <!-- 03. EMAIL OTP VERIFICATION TRAY -->
+        <div id="loginInlineOtpSection" class="p-3.5 rounded-2xl bg-black/50 border border-white/[0.12] space-y-2.5 transition-all">
+          <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-              <span class="text-[11px] font-bold text-white tracking-wide">3. Email OTP (Email par aaya OTP) *</span>
+              <span id="loginOtpStatusDot" class="w-2 h-2 rounded-full bg-[#F0D9B5]/40 transition-colors"></span>
+              <span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#F0D9B5]/15 text-[#F0D9B5] font-mono text-[10px] font-bold border border-[#F0D9B5]/25">03</span>
+              <span class="text-[11px] font-bold text-white tracking-wide">Email OTP Verification *</span>
             </div>
-            <div class="flex items-center gap-1 text-[10px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">
-              <i data-lucide="clock" class="w-3 h-3 text-amber-400"></i>
-              <b id="loginInlineCountdownTimer" class="font-extrabold">Ready</b>
+            <div class="flex items-center gap-1 text-[10px] font-mono text-[#F0D9B5] bg-[#F0D9B5]/10 px-2 py-0.5 rounded-full border border-[#F0D9B5]/25">
+              <i data-lucide="clock" class="w-3 h-3"></i>
+              <b id="loginInlineCountdownTimer" class="font-bold">Ready</b>
             </div>
           </div>
 
           <div id="loginOtpEntryFieldsWrap" class="space-y-2.5">
-            <p id="loginInlineTargetEmail" class="text-[10px] text-[#86868b]">Pehle "Send OTP" par tap karein</p>
+            <p id="loginInlineTargetEmail" class="text-[10px] text-[#86868b]">Code enter karne ke liye pehle "Send OTP" tap karein</p>
 
             <!-- 6 DIGIT OTP INPUT SLOTS -->
             <div class="flex items-center justify-between gap-1.5 sm:gap-2" id="loginInlineOtpBoxes">
-              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="0" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner" autocomplete="one-time-code">
-              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="1" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
-              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="2" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
-              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="3" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
-              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="4" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
-              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="5" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="0" class="login-inline-otp-box flex-1 h-11 sm:h-12 text-center font-mono text-base sm:text-lg font-bold bg-black/75 border border-white/[0.15] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5]/60 transition-all shadow-inner" autocomplete="one-time-code">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="1" class="login-inline-otp-box flex-1 h-11 sm:h-12 text-center font-mono text-base sm:text-lg font-bold bg-black/75 border border-white/[0.15] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5]/60 transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="2" class="login-inline-otp-box flex-1 h-11 sm:h-12 text-center font-mono text-base sm:text-lg font-bold bg-black/75 border border-white/[0.15] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5]/60 transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="3" class="login-inline-otp-box flex-1 h-11 sm:h-12 text-center font-mono text-base sm:text-lg font-bold bg-black/75 border border-white/[0.15] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5]/60 transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="4" class="login-inline-otp-box flex-1 h-11 sm:h-12 text-center font-mono text-base sm:text-lg font-bold bg-black/75 border border-white/[0.15] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5]/60 transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="5" class="login-inline-otp-box flex-1 h-11 sm:h-12 text-center font-mono text-base sm:text-lg font-bold bg-black/75 border border-white/[0.15] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5]/60 transition-all shadow-inner">
             </div>
 
-            <div id="loginInlineOtpError" class="text-rose-400 text-[11px] hidden text-center font-medium p-2 bg-rose-950/40 rounded-lg border border-rose-800/40 leading-relaxed"></div>
+            <div id="loginInlineOtpError" class="text-rose-300 text-[11px] hidden text-center font-medium p-2.5 bg-rose-950/40 rounded-xl border border-rose-500/30 leading-relaxed"></div>
 
-            <button type="button" id="btnVerifyLoginInlineOtp" onclick="window.verifyOtpFromLoginForm()" class="w-full py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-[#F0D9B5]/40 text-[#F0D9B5] font-bold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95">
-              <span id="btnVerifyLoginInlineOtpText">Verify Email OTP</span>
+            <button type="button" id="btnVerifyLoginInlineOtp" onclick="window.verifyOtpFromLoginForm()" class="w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-[#F0D9B5]/15 border border-[#F0D9B5]/35 text-[#F0D9B5] font-semibold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95">
+              <span id="btnVerifyLoginInlineOtpText">Verify Code</span>
               <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
             </button>
 
-            <div class="flex items-center justify-between text-[10px] text-[#86868b] pt-1 border-t border-white/[0.06]">
-              <span>🔒 5 galat attempts par <b>12 ghante</b> lock</span>
+            <div class="flex items-center justify-between text-[10px] text-[#86868b] pt-1.5 border-t border-white/[0.06]">
+              <span class="flex items-center gap-1"><i data-lucide="shield-alert" class="w-3 h-3 text-[#F0D9B5]/70"></i> 5 wrong attempts lock for 12h</span>
               <div class="flex items-center gap-1.5">
-                <span id="loginInlineResendStatus" class="hidden font-mono text-[#86868b]">Resend: <b id="loginInlineResendSeconds">60s</b></span>
+                <span id="loginInlineResendStatus" class="hidden font-mono text-[#86868b]">Wait <b id="loginInlineResendSeconds">60s</b></span>
                 <button type="button" id="btnResendLoginInlineOtp" onclick="window.resendOtpFromLoginForm()" class="text-[#F0D9B5] font-semibold hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer">Resend OTP</button>
               </div>
             </div>
           </div>
 
-          <div id="loginInlineOtpVerifiedBanner" class="hidden p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-2">
-            <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
-            <span>✓ Email &amp; OTP Verified! Ab apna Password daalkar Purana Account Login karein.</span>
+          <div id="loginInlineOtpVerifiedBanner" class="hidden p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium flex items-center gap-2">
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            <span>Email OTP verified. Enter your password below to sign in.</span>
           </div>
         </div>
 
-        <!-- 4. USER PASSWORD -->
+        <!-- 04. USER PASSWORD -->
         <div id="loginPasswordGroup">
-          <label class="block text-[11px] font-semibold text-white/90 mb-1 flex items-center justify-between">
-            <span>4. Password *</span>
-            <button type="button" onclick="window.toggleLoginForgotMode(true)" class="text-[10px] text-[#F0D9B5] hover:underline cursor-pointer">Forgot Password? Reset Karein</button>
-          </label>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="flex items-center gap-1.5 text-[11px] font-semibold text-white/90">
+              <span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#F0D9B5]/15 text-[#F0D9B5] font-mono text-[10px] font-bold border border-[#F0D9B5]/25">04</span>
+              <span>Password *</span>
+            </label>
+            <button type="button" onclick="window.toggleLoginForgotMode(true)" class="text-[10px] text-[#F0D9B5] font-medium hover:underline cursor-pointer">Forgot Password?</button>
+          </div>
           <div class="relative">
-            <i data-lucide="lock" class="absolute left-3.5 top-3 w-3.5 h-3.5 text-[#86868b]"></i>
-            <input type="password" id="loginPassword" required placeholder="Apna Purana Password dalein" class="w-full pl-10 pr-9 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
-            <button type="button" onclick="togglePasswordVisibility('loginPassword', 'loginPassEyeIcon')" class="absolute right-3 top-2.5 text-[#86868b] hover:text-white cursor-pointer">
+            <i data-lucide="lock" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#86868b]"></i>
+            <input type="password" id="loginPassword" required placeholder="Apna password dalein" class="w-full pl-10 pr-9 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5] transition-colors">
+            <button type="button" onclick="togglePasswordVisibility('loginPassword', 'loginPassEyeIcon')" class="absolute right-3 top-1/2 -translate-y-1/2 text-[#86868b] hover:text-white cursor-pointer">
               <i id="loginPassEyeIcon" data-lucide="eye" class="w-4 h-4"></i>
             </button>
           </div>
         </div>
 
         <!-- OPTIONAL INLINE FORGOT PASSWORD RESET PANEL -->
-        <div id="loginForgotResetBox" class="hidden p-3.5 rounded-2xl bg-amber-500/5 border border-amber-400/30 space-y-2.5">
+        <div id="loginForgotResetBox" class="hidden p-3.5 rounded-2xl bg-white/[0.03] border border-[#F0D9B5]/25 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-[11px] font-bold text-[#F0D9B5]">Naya Password Set Karein (via Email OTP)</span>
-            <button type="button" onclick="window.toggleLoginForgotMode(false)" class="text-[10px] text-[#86868b] hover:text-white underline cursor-pointer">Purana Password Yaad Hai</button>
+            <span class="text-[11px] font-semibold text-[#F0D9B5]">Reset Password via Email OTP</span>
+            <button type="button" onclick="window.toggleLoginForgotMode(false)" class="text-[10px] text-[#86868b] hover:text-white underline cursor-pointer">Back to Password</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div class="relative">
-              <i data-lucide="lock" class="absolute left-3 top-3 w-3.5 h-3.5 text-[#86868b]"></i>
-              <input type="password" id="loginNewPassword" minlength="6" placeholder="Naya Password (min 6)" class="w-full pl-9 pr-9 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
-              <button type="button" onclick="togglePasswordVisibility('loginNewPassword', 'loginNewPassEyeIcon')" class="absolute right-2.5 top-2.5 text-[#86868b] hover:text-white cursor-pointer">
+              <i data-lucide="lock" class="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#86868b]"></i>
+              <input type="password" id="loginNewPassword" minlength="6" placeholder="New password (6+ chars)" class="w-full pl-9 pr-9 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+              <button type="button" onclick="togglePasswordVisibility('loginNewPassword', 'loginNewPassEyeIcon')" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#86868b] hover:text-white cursor-pointer">
                 <i id="loginNewPassEyeIcon" data-lucide="eye" class="w-4 h-4"></i>
               </button>
             </div>
             <div class="relative">
-              <i data-lucide="shield-check" class="absolute left-3 top-3 w-3.5 h-3.5 text-[#86868b]"></i>
-              <input type="password" id="loginConfirmNewPassword" minlength="6" placeholder="Confirm Naya Password" class="w-full pl-9 pr-9 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
-              <button type="button" onclick="togglePasswordVisibility('loginConfirmNewPassword', 'loginConfirmNewPassEyeIcon')" class="absolute right-2.5 top-2.5 text-[#86868b] hover:text-white cursor-pointer">
+              <i data-lucide="shield-check" class="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#86868b]"></i>
+              <input type="password" id="loginConfirmNewPassword" minlength="6" placeholder="Confirm password" class="w-full pl-9 pr-9 py-2.5 apple-glass-input rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+              <button type="button" onclick="togglePasswordVisibility('loginConfirmNewPassword', 'loginConfirmNewPassEyeIcon')" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#86868b] hover:text-white cursor-pointer">
                 <i id="loginConfirmNewPassEyeIcon" data-lucide="eye" class="w-4 h-4"></i>
               </button>
             </div>
           </div>
-          <button type="button" id="btnResetPasswordLogin" onclick="window.handleForgotResetSubmit()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-110 text-[#1A1A1F] font-extrabold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer">
-            <span>OTP Verify Karke Password Reset &amp; Login Karein</span>
+          <button type="button" id="btnResetPasswordLogin" onclick="window.handleForgotResetSubmit()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-105 text-[#1A1A1F] font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>Reset Password &amp; Sign In</span>
           </button>
         </div>
 
-        <button type="submit" id="btnLoginSubmit" class="w-full py-3.5 rounded-full apple-glass-btn-primary text-white text-xs font-bold transition-all shadow-lg shadow-[#F0D9B5]/25 flex items-center justify-center gap-2 cursor-pointer hover:scale-[1.02] active:scale-[0.98]">
-          <span>Purana Account Wapas Login Karein</span>
+        <button type="submit" id="btnLoginSubmit" class="w-full py-3.5 rounded-full apple-glass-btn-primary text-white text-xs font-bold tracking-wide transition-all shadow-lg shadow-[#F0D9B5]/20 flex items-center justify-center gap-2 cursor-pointer hover:scale-[1.01] active:scale-[0.99]">
+          <span>Sign In &amp; Restore Orders</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </button>
 
         <div class="pt-1 text-[11px] text-[#86868b] text-center space-y-1">
-          <p class="text-[10px] text-emerald-400/90">✓ Login hote hi aapke is account ke sare purane orders automatically dikh jayenge</p>
+          <p class="text-[10px] text-emerald-400/90 flex items-center justify-center gap-1"><i data-lucide="check-circle" class="w-3 h-3"></i> Your past orders sync automatically on sign in</p>
           <div>
-            <span>Naye customer hain? </span>
-            <button type="button" onclick="switchAuthMode('register')" class="text-[#F0D9B5] font-semibold hover:underline cursor-pointer">Naya VIP Account Banayein</button>
+            <span>New to VICEVAULT? </span>
+            <button type="button" onclick="switchAuthMode('register')" class="text-[#F0D9B5] font-semibold hover:underline cursor-pointer">Create VIP Account</button>
           </div>
         </div>
       </form>
@@ -2820,9 +2860,9 @@
   </div>
 
   <!-- TOAST -->
-  <div id="toast" class="fixed bottom-6 right-6 z-50 transform translate-y-20 opacity-0 transition-all duration-300 flex items-center gap-2.5 px-4 py-3 rounded-2xl apple-glass-panel/90 backdrop-blur-xl border border-white/[0.15] shadow-2xl text-white text-xs font-medium">
-    <i data-lucide="check-circle" class="w-4 h-4 text-[#F0D9B5]"></i>
-    <span id="toastMessage">Added to bag!</span>
+  <div id="toast" class="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-sm z-[80] pointer-events-none transform translate-y-20 opacity-0 transition-all duration-300 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#121216]/95 backdrop-blur-2xl border border-[#F0D9B5]/35 shadow-2xl shadow-black/70 text-white text-xs font-medium">
+    <i data-lucide="check-circle" class="w-4 h-4 text-[#F0D9B5] shrink-0"></i>
+    <span id="toastMessage" class="leading-snug">Added to bag!</span>
   </div>
 
   <script>
@@ -4288,11 +4328,11 @@
 
       if (savedBtn && customBtn) {
         if (currentCheckoutAddressMode === 'saved') {
-          savedBtn.className = 'py-2 px-3 rounded-xl text-[11px] font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer';
-          customBtn.className = 'py-2 px-3 rounded-xl text-[11px] font-semibold transition-all bg-black/50 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/50 flex items-center justify-center gap-1.5 cursor-pointer';
+          savedBtn.className = 'p-2.5 rounded-xl text-left transition-all bg-[#F0D9B5] text-[#1A1A1F] ring-1 ring-[#F0D9B5] shadow-md shadow-[#F0D9B5]/15 flex items-start gap-2 cursor-pointer';
+          customBtn.className = 'p-2.5 rounded-xl text-left transition-all bg-black/45 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/45 flex items-start gap-2 cursor-pointer';
         } else {
-          customBtn.className = 'py-2 px-3 rounded-xl text-[11px] font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer';
-          savedBtn.className = 'py-2 px-3 rounded-xl text-[11px] font-semibold transition-all bg-black/50 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/50 flex items-center justify-center gap-1.5 cursor-pointer';
+          customBtn.className = 'p-2.5 rounded-xl text-left transition-all bg-[#F0D9B5] text-[#1A1A1F] ring-1 ring-[#F0D9B5] shadow-md shadow-[#F0D9B5]/15 flex items-start gap-2 cursor-pointer';
+          savedBtn.className = 'p-2.5 rounded-xl text-left transition-all bg-black/45 text-[#f5f5f7] border border-white/[0.12] hover:border-[#F0D9B5]/45 flex items-start gap-2 cursor-pointer';
         }
       }
 
@@ -4342,7 +4382,7 @@
           selectorBox.classList.remove('hidden');
           if (savedPreview) {
             const addrLine = [curUser.address || curUser.street, curUser.landmark, curUser.city, curUser.state, curUser.pincode ? ('PIN ' + curUser.pincode) : ''].filter(Boolean).join(', ');
-            savedPreview.textContent = '📍 Saved: ' + (curUser.name || 'Account') + ' — ' + addrLine;
+            savedPreview.textContent = 'Default Saved: ' + (curUser.name || 'Account') + ' — ' + addrLine;
           }
         } else {
           selectorBox.classList.add('hidden');
@@ -5279,6 +5319,7 @@
       const editAddrBtn = document.getElementById('trackEditOrderAddressBtn');
       const cancelOrdBtn = document.getElementById('trackCancelOrderBtn');
       const lockBadgeEl = document.getElementById('trackAddressLockedBadge');
+      const hintEl = document.getElementById('trackPreShippingHint');
       const curUser = getCurrentUser();
       const curUid = curUser ? (curUser.uid || curUser.id || '') : '';
       const isOwnedOrder = Boolean(curUid && (order.userId === curUid || order.customerUid === curUid));
@@ -5300,10 +5341,14 @@
           cancelOrdBtn.classList.add('hidden');
         }
       }
+      if (hintEl) {
+        if (canEditOrderAddr) hintEl.classList.remove('hidden');
+        else hintEl.classList.add('hidden');
+      }
       if (lockBadgeEl) {
         if (isOwnedOrder && !isOrderAddressEditableStatus(status)) {
           lockBadgeEl.textContent = String(status).trim().toLowerCase() === 'cancelled'
-            ? '❌ Order Cancelled'
+            ? 'Order Cancelled — Locked'
             : `🔒 ${status} — Edit & Cancel Locked`;
           lockBadgeEl.classList.remove('hidden');
         } else {
@@ -5463,15 +5508,19 @@
       stopFireworksCelebration();
     }
 
+    let __toastHideTimer = null;
     function showToast(message) {
       const toast = document.getElementById('toast');
-      document.getElementById('toastMessage').textContent = message;
-      toast.classList.remove('translate-y-20', 'opacity-0');
+      const msgEl = document.getElementById('toastMessage');
+      if (!toast || !msgEl) return;
+      msgEl.textContent = message;
+      toast.classList.remove('translate-y-20', 'opacity-0', 'pointer-events-none');
       toast.classList.add('translate-y-0', 'opacity-100');
-      setTimeout(() => {
+      if (__toastHideTimer) clearTimeout(__toastHideTimer);
+      __toastHideTimer = setTimeout(() => {
         toast.classList.remove('translate-y-0', 'opacity-100');
-        toast.classList.add('translate-y-20', 'opacity-0');
-      }, 2500);
+        toast.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
+      }, 3400);
     }
 
     
@@ -5930,12 +5979,12 @@
       } else if (mode === 'login') {
         if (tabsContainer) tabsContainer.classList.remove('hidden');
         if (authOtpSection) { authOtpSection.classList.add('hidden'); authOtpSection.style.display = 'none'; }
-        if (tabLog) tabLog.className = 'py-2.5 rounded-lg font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer';
-        if (tabReg) tabReg.className = 'py-2.5 rounded-lg font-medium text-[#86868b] hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer';
+        if (tabLog) tabLog.className = 'py-2.5 rounded-xl font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer';
+        if (tabReg) tabReg.className = 'py-2.5 rounded-xl font-medium text-[#86868b] hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer';
         if (formLog) { formLog.classList.remove('hidden'); formLog.style.display = 'block'; }
         if (formReg) { formReg.classList.add('hidden'); formReg.style.display = 'none'; }
-        if (title) title.textContent = 'Purana Account Wapas Login';
-        if (subtitle) subtitle.textContent = 'User Name, Email ID, Email OTP aur Password daalkar purana account aur sare purane orders wapas payein.';
+        if (title) title.textContent = 'Welcome Back, Member';
+        if (subtitle) subtitle.textContent = 'Apne User Name, Email ID, Email OTP aur Password se sign in karein — aapke sare purane orders turant restore ho jayenge.';
         toggleLoginForgotMode(false);
         if (window.firebaseAuthService && typeof window.firebaseAuthService.setupOtpInputHandlers === 'function') {
           window.firebaseAuthService.setupOtpInputHandlers('.login-inline-otp-box');
@@ -5943,8 +5992,8 @@
       } else {
         if (tabsContainer) tabsContainer.classList.remove('hidden');
         if (authOtpSection) { authOtpSection.classList.add('hidden'); authOtpSection.style.display = 'none'; }
-        if (tabReg) tabReg.className = 'py-2.5 rounded-lg font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer';
-        if (tabLog) tabLog.className = 'py-2.5 rounded-lg font-medium text-[#86868b] hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer';
+        if (tabReg) tabReg.className = 'py-2.5 rounded-xl font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer';
+        if (tabLog) tabLog.className = 'py-2.5 rounded-xl font-medium text-[#86868b] hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer';
         if (formReg) { formReg.classList.remove('hidden'); formReg.style.display = 'block'; }
         if (formLog) { formLog.classList.add('hidden'); formLog.style.display = 'none'; }
         if (title) title.textContent = 'Welcome to VICEVAULT';
@@ -7569,20 +7618,22 @@
         });
 
         const isOrderVvip = order.isVvipOrder || isVvipUser();
+        const isEditable = Boolean(getCurrentUser() && isOrderAddressEditableStatus(status));
+        const addrText = [customer.address, customer.landmark, customer.city, customer.state].filter(Boolean).join(', ') + (customer.pincode ? ` - ${customer.pincode}` : '');
         html += `
-          <div class="apple-glass-inner p-4 rounded-2xl border border-white/[0.08] space-y-3 hover:border-[#F0D9B5]/40 transition-all">
-            <div class="flex items-center justify-between pb-2 border-b border-white/[0.06] flex-wrap gap-2">
+          <div class="apple-glass-inner p-4 sm:p-5 rounded-2xl border border-white/[0.09] space-y-3.5 hover:border-[#F0D9B5]/35 transition-all shadow-lg shadow-black/20">
+            <div class="flex items-center justify-between pb-2.5 border-b border-white/[0.06] flex-wrap gap-2">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-bold text-[#F0D9B5] font-mono text-xs sm:text-sm tracking-wide">${safeOid}</span>
-                <span class="text-[10px] text-[#86868b]">• ${escapeHtml(dateStr)}</span>
+                <span class="text-[10px] text-[#86868b] bg-white/[0.04] px-2 py-0.5 rounded-full border border-white/[0.06]">${escapeHtml(dateStr)}</span>
                 ${isOrderVvip ? `
-                  <span class="text-[9px] font-black text-amber-300 bg-gradient-to-r from-purple-950 via-amber-950 to-purple-950 border border-amber-400/80 px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-sm shadow-amber-500/25">
-                    <i data-lucide="gem" class="w-2.5 h-2.5 text-amber-300 fill-amber-300"></i>
-                    <span>💎 VVIP+ MEMBER ORDER</span>
+                  <span class="text-[9px] font-bold text-amber-200 bg-gradient-to-r from-purple-950/90 via-amber-950/80 to-purple-950/90 border border-amber-400/60 px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-sm shadow-amber-500/20">
+                    <i data-lucide="gem" class="w-2.5 h-2.5 text-amber-300"></i>
+                    <span>VVIP+ Order</span>
                   </span>
                 ` : ''}
               </div>
-              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full border flex items-center gap-1 ${statusBadgeClass}">
+              <span class="text-[10px] font-semibold px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${statusBadgeClass}">
                 <i data-lucide="${statusIcon}" class="w-3 h-3"></i>
                 <span>${escapeHtml(status)}</span>
               </span>
@@ -7592,49 +7643,57 @@
               ${itemsHtml}
             </div>
 
-            <div class="pt-2 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div class="space-y-0.5">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-xs font-bold text-white">Grand Total: ₹${total}</span>
-                  <span class="text-[9px] text-[#86868b] bg-white/[0.06] px-1.5 py-0.2 rounded border border-white/[0.08]">${escapeHtml(paymentMethod)}</span>
-                  ${isOrderVvip ? `<span class="text-[9px] font-bold text-amber-300 bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded flex items-center gap-1"><i data-lucide="gem" class="w-2.5 h-2.5 text-amber-300"></i> 10% VVIP+ Discount Applied</span>` : ''}
+            <div class="pt-3 border-t border-white/[0.06] space-y-3">
+              <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                <div class="space-y-1 min-w-0 flex-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs sm:text-sm font-bold text-white tracking-tight">₹${total}</span>
+                    <span class="text-[9px] text-[#86868b] bg-white/[0.05] px-2 py-0.5 rounded-full border border-white/[0.08]">${escapeHtml(paymentMethod)}</span>
+                    ${isOrderVvip ? `<span class="text-[9px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-400/25 px-2 py-0.5 rounded-full flex items-center gap-1"><i data-lucide="gem" class="w-2.5 h-2.5 text-amber-300"></i> 10% VVIP+ Applied</span>` : ''}
+                  </div>
+                  <p class="text-[11px] text-[#86868b] leading-relaxed flex items-start gap-1.5">
+                    <i data-lucide="map-pin" class="w-3 h-3 mt-0.5 shrink-0 text-[#F0D9B5]"></i>
+                    <span>${escapeHtml(addrText || 'Address unavailable')}</span>
+                  </p>
+                  ${status === 'Cancelled' && order.cancelReason ? `<p class="text-[10px] text-rose-300/90 flex items-center gap-1"><i data-lucide="info" class="w-3 h-3 shrink-0"></i> Cancelled: ${escapeHtml(order.cancelReason)}</p>` : ''}
+                  ${isEditable ? `<p class="text-[10px] text-[#F0D9B5]/80 flex items-center gap-1"><i data-lucide="sparkles" class="w-3 h-3 shrink-0"></i> Pre-shipping window open — edit address or cancel anytime before dispatch</p>` : ''}
                 </div>
-                <p class="text-[10px] text-[#86868b] truncate max-w-xs">
-                  <i data-lucide="map-pin" class="w-3 h-3 inline mr-1 text-[#F0D9B5]"></i>${escapeHtml([customer.address, customer.landmark, customer.city, customer.state].filter(Boolean).join(', '))}${customer.pincode ? ` - ${escapeHtml(customer.pincode)}` : ''}
-                </p>
-                ${status === 'Cancelled' && order.cancelReason ? `<p class="text-[10px] text-rose-300/90 truncate max-w-xs">Reason: ${escapeHtml(order.cancelReason)}</p>` : ''}
               </div>
 
-              <div class="flex flex-wrap items-center gap-2 shrink-0">
-                ${getCurrentUser() && isOrderAddressEditableStatus(status) ? `
-                  <button type="button" onclick="openEditOrderAddressModal('${safeOidArg}')" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer" title="Shipping hone se pehle tak Delivery Address change karein">
-                    <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
-                    <span>Change Address (Before Shipping)</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${isEditable ? `
+                    <button type="button" onclick="openEditOrderAddressModal('${safeOidArg}')" class="px-3 py-1.5 rounded-xl bg-[#F0D9B5]/12 hover:bg-[#F0D9B5]/22 border border-[#F0D9B5]/35 text-[#F0D9B5] font-semibold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer" title="Change delivery address before shipping">
+                      <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                      <span>Edit Address</span>
+                    </button>
+                    <button type="button" onclick="openCancelOrderModal('${safeOidArg}')" class="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 font-semibold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer" title="Cancel this order before shipping">
+                      <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+                      <span>Cancel Order</span>
+                    </button>
+                  ` : (getCurrentUser() ? `
+                    <span class="px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-[#86868b] text-[10px] font-medium flex items-center gap-1" title="Locked after dispatch or cancellation">
+                      <i data-lucide="lock" class="w-3 h-3"></i>
+                      <span>${status === 'Cancelled' ? 'Order Cancelled — Closed' : 'Dispatched — Edit Locked'}</span>
+                    </span>
+                  ` : '')}
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 ml-auto">
+                  ${(paymentMethod.includes('COD') || paymentMethod.includes('Cash on Delivery')) && status !== 'Cancelled' && status !== 'Delivered' ? `
+                    <button type="button" onclick="openCodToUpiModal('${safeOidArg}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/15 to-[#F0D9B5]/15 hover:from-emerald-500/25 hover:to-[#F0D9B5]/25 border border-emerald-500/35 text-emerald-300 font-semibold text-[11px] flex items-center gap-1.5 shadow-sm transition-all cursor-pointer">
+                      <i data-lucide="zap" class="w-3.5 h-3.5 text-emerald-400"></i>
+                      <span>Pay UPI &amp; Save ₹20</span>
+                    </button>
+                  ` : ''}
+                  <button type="button" onclick="openTrackOrderModal('${safeOidArg}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-[#F0D9B5]/15 hover:bg-[#F0D9B5]/25 border border-[#F0D9B5]/35 text-[#F0D9B5] font-semibold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer">
+                    <i data-lucide="truck" class="w-3.5 h-3.5"></i>
+                    <span>Track Live</span>
                   </button>
-                  <button type="button" onclick="openCancelOrderModal('${safeOidArg}')" class="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer" title="Shipping hone se pehle Order Cancel karein">
-                    <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
-                    <span>Cancel Order</span>
+                  <button type="button" onclick="reorderItems('${safeOidArg}')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white font-medium text-[11px] flex items-center gap-1.5 transition-all cursor-pointer">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
+                    <span>Buy Again</span>
                   </button>
-                ` : (getCurrentUser() ? `
-                  <span class="px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-[#86868b] text-[10px] font-medium flex items-center gap-1" title="Shipping start hone ke baad edit/cancel lock ho jata hai">
-                    <i data-lucide="lock" class="w-3 h-3"></i>
-                    <span>${status === 'Cancelled' ? 'Order Cancelled' : 'Shipping Started — Locked'}</span>
-                  </span>
-                ` : '')}
-                ${(paymentMethod.includes('COD') || paymentMethod.includes('Cash on Delivery')) && status !== 'Cancelled' && status !== 'Delivered' ? `
-                  <button type="button" onclick="openCodToUpiModal('${safeOidArg}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-[#F0D9B5]/20 hover:from-emerald-500/30 hover:to-[#F0D9B5]/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all animate-pulse">
-                    <i data-lucide="zap" class="w-3.5 h-3.5 text-emerald-400"></i>
-                    <span>Pay UPI & Save ₹20</span>
-                  </button>
-                ` : ''}
-                <button type="button" onclick="openTrackOrderModal('${safeOidArg}'); closeProfileModal();" class="px-3 py-1.5 rounded-xl bg-[#F0D9B5]/15 hover:bg-[#F0D9B5]/25 border border-[#F0D9B5]/30 text-[#F0D9B5] font-semibold text-xs flex items-center gap-1.5 transition-all">
-                  <i data-lucide="truck" class="w-3.5 h-3.5"></i>
-                  <span>Track Live</span>
-                </button>
-                <button type="button" onclick="reorderItems('${safeOidArg}')" class="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white font-medium text-xs flex items-center gap-1.5 transition-all">
-                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
-                  <span>Buy Again</span>
-                </button>
+                </div>
               </div>
             </div>
           </div>

@@ -894,6 +894,8 @@
     const otpEntryWrap = document.getElementById('loginOtpEntryFieldsWrap');
     const verifiedBanner = document.getElementById('loginInlineOtpVerifiedBanner');
     const errEl = document.getElementById('loginInlineOtpError');
+    const otpSection = document.getElementById('loginInlineOtpSection');
+    const statusDot = document.getElementById('loginOtpStatusDot');
 
     if (errEl) errEl.classList.add('hidden');
     if (userInput) {
@@ -909,10 +911,17 @@
     if (sendBtn) {
       sendBtn.disabled = true;
       sendBtn.innerHTML = '<span>✓ Verified</span>';
-      sendBtn.className = 'absolute right-1.5 top-1.5 px-2.5 py-1.5 bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-[10px] font-bold rounded-lg flex items-center gap-1 cursor-default';
+      sendBtn.className = 'absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-[10px] font-bold rounded-lg flex items-center gap-1 cursor-default';
     }
     if (helperText) {
-      helperText.innerHTML = `<span class="text-emerald-400 font-semibold">✓ Purana Email & OTP verify ho gaya! Ab Password enter karke Login karein.</span>`;
+      helperText.innerHTML = `<span class="text-emerald-400 font-medium">✓ Identity &amp; Email verified — apna password enter karke sign in karein.</span>`;
+    }
+    if (otpSection) {
+      otpSection.classList.remove('border-white/[0.12]', 'border-[#F0D9B5]/45');
+      otpSection.classList.add('border-emerald-500/35');
+    }
+    if (statusDot) {
+      statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
     }
     if (otpEntryWrap) otpEntryWrap.classList.add('hidden');
     if (verifiedBanner) verifiedBanner.classList.remove('hidden');
@@ -944,6 +953,8 @@
     const resendBtn = document.getElementById('btnResendLoginInlineOtp');
     const verifyBtn = document.getElementById('btnVerifyLoginInlineOtp');
     const verifyBtnText = document.getElementById('btnVerifyLoginInlineOtpText');
+    const otpSection = document.getElementById('loginInlineOtpSection');
+    const statusDot = document.getElementById('loginOtpStatusDot');
 
     [userInput, emailInput].forEach(inp => {
       if (!inp) return;
@@ -966,22 +977,29 @@
     if (otpEntryWrap) otpEntryWrap.classList.remove('hidden');
     if (verifiedBanner) verifiedBanner.classList.add('hidden');
     if (errEl) errEl.classList.add('hidden');
-    if (targetEmailEl) targetEmailEl.textContent = 'Pehle "Send OTP" par tap karein';
+    if (otpSection) {
+      otpSection.classList.remove('border-emerald-500/35', 'border-[#F0D9B5]/45');
+      otpSection.classList.add('border-white/[0.12]');
+    }
+    if (statusDot) {
+      statusDot.className = 'w-2 h-2 rounded-full bg-[#F0D9B5]/40';
+    }
+    if (targetEmailEl) targetEmailEl.textContent = 'Upar Email ID daalkar "Send OTP" par tap karein — 6-digit code turant mail par aayega.';
     if (countdownEl) {
-      countdownEl.textContent = 'Ready';
-      countdownEl.className = 'font-mono font-extrabold text-amber-300 text-xs sm:text-sm';
+      countdownEl.textContent = 'Awaiting OTP';
+      countdownEl.className = 'font-mono font-semibold text-[#86868b] text-[10px]';
     }
     if (resendStatus) resendStatus.classList.add('hidden');
     if (resendBtn) resendBtn.disabled = false;
     if (verifyBtn) verifyBtn.disabled = false;
-    if (verifyBtnText) verifyBtnText.textContent = 'Verify Email OTP';
+    if (verifyBtnText) verifyBtnText.textContent = 'Verify Code';
     if (sendBtn) {
       sendBtn.disabled = false;
-      sendBtn.className = 'absolute right-1.5 top-1.5 px-2.5 py-1.5 bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-110 text-[#1A1A1F] text-[10px] font-extrabold rounded-lg transition-all shadow flex items-center gap-1 cursor-pointer active:scale-95';
+      sendBtn.className = 'absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-110 text-[#1A1A1F] text-[10px] font-extrabold rounded-lg transition-all shadow flex items-center gap-1 cursor-pointer active:scale-95';
       sendBtn.innerHTML = '<span id="btnSendLoginOtpText">Send OTP</span><i data-lucide="send" class="w-2.5 h-2.5"></i>';
     }
     if (helperText) {
-      helperText.textContent = 'Purane email par aane wale OTP ke liye "Send OTP" par tap karein';
+      helperText.textContent = 'Verification code ke liye apni registered Email ID par Send OTP dabayein';
     }
     if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
   }
@@ -1026,7 +1044,20 @@
       const expiry = (data && data.expiresAt) ? Number(data.expiresAt) : (Date.now() + 15 * 60 * 1000);
 
       if (targetEmailEl) {
-        targetEmailEl.textContent = `OTP bheja gaya: ${email}`;
+        targetEmailEl.textContent = 'Verification code sent to ';
+        const emailSpan = document.createElement('span');
+        emailSpan.className = 'text-[#F0D9B5] font-mono font-semibold';
+        emailSpan.textContent = email;
+        targetEmailEl.appendChild(emailSpan);
+      }
+      const otpSection = document.getElementById('loginInlineOtpSection');
+      const statusDot = document.getElementById('loginOtpStatusDot');
+      if (otpSection) {
+        otpSection.classList.remove('border-white/[0.12]');
+        otpSection.classList.add('border-[#F0D9B5]/45');
+      }
+      if (statusDot) {
+        statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
       }
       startOtpExpiryCountdown(expiry, 'login');
       startResendCooldown(Number(data?.waitSeconds) || 60, 'login');
