@@ -302,23 +302,29 @@
           <span id="navVvipBtnText">VVIP+ ₹69</span>
         </button>
 
-        <!-- Track Order Button (Mobile & Desktop) -->
+        <!-- Track Order & Past Orders Buttons -->
         <button type="button" onclick="openTrackOrderModal()" class="flex items-center gap-1.5 text-xs text-[#f5f5f7] hover:text-[#F0D9B5] transition-all py-1.5 px-2.5 sm:px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] shadow-sm cursor-pointer" title="Track Live Order">
           <i data-lucide="truck" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
           <span class="font-medium">Track Order</span>
+        </button>
+        <button type="button" onclick="openProfileModal('orders')" class="hidden sm:flex items-center gap-1.5 text-xs text-[#86868b] hover:text-white transition-colors py-1.5 px-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] cursor-pointer" title="My Past Orders">
+          <i data-lucide="package" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
+          <span class="font-medium">Orders</span>
         </button>
 
         <!-- USER VIP ACCOUNT BUTTON & DROPDOWN -->
         <div class="relative" id="userNavContainer">
           <!-- Logged-out Login/Register Button -->
           <div id="userLoginBtn" class="flex items-center gap-1.5">
-            <button type="button" onclick="openAuthModal('login')" class="hidden sm:flex items-center gap-1 text-xs text-white/90 hover:text-white py-1.5 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] font-semibold transition-all cursor-pointer">
+            <button type="button" onclick="openAuthModal('login')" class="flex items-center gap-1 text-[11px] sm:text-xs text-white/95 hover:text-white py-1.5 px-2.5 sm:px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-[#F0D9B5]/35 font-semibold transition-all cursor-pointer" title="Purana Account Wapas Login Karein">
               <i data-lucide="log-in" class="w-3.5 h-3.5 text-[#F0D9B5]"></i>
-              <span>Sign In</span>
+              <span class="sm:hidden">Old Account</span>
+              <span class="hidden sm:inline">Purana Account</span>
             </button>
-            <button type="button" onclick="openAuthModal('register')" class="flex items-center gap-1.5 text-xs text-[#1A1A1F] bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] py-1.5 px-3 sm:px-3.5 rounded-full font-bold shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer">
+            <button type="button" onclick="openAuthModal('register')" class="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#1A1A1F] bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] py-1.5 px-2.5 sm:px-3.5 rounded-full font-bold shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer">
               <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
-              <span>Login / Sign Up</span>
+              <span class="sm:hidden">Sign Up</span>
+              <span class="hidden sm:inline">Naya Account</span>
             </button>
           </div>
 
@@ -2335,7 +2341,7 @@
         </div>
       </div>
 
-      <!-- Mode Tabs: Register (Create Account) vs Login (Sign In) -->
+      <!-- Mode Tabs: Register (Naya Account) vs Purana Account Login -->
       <div id="authTabsContainer" class="grid grid-cols-2 gap-1.5 p-1 bg-black/60 rounded-xl border border-white/[0.08] text-xs">
         <button type="button" id="authTabRegister" onclick="switchAuthMode('register')" class="py-2.5 rounded-lg font-bold transition-all bg-[#F0D9B5] text-[#1A1A1F] shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
           <i data-lucide="user-plus" class="w-4 h-4"></i>
@@ -2343,7 +2349,7 @@
         </button>
         <button type="button" id="authTabLogin" onclick="switchAuthMode('login')" class="py-2.5 rounded-lg font-medium text-[#86868b] hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer">
           <i data-lucide="log-in" class="w-4 h-4"></i>
-          <span>VIP Sign In</span>
+          <span>Purana Account Login</span>
         </button>
       </div>
 
@@ -2482,43 +2488,152 @@
         </button>
 
         <div class="pt-2 text-[11px] text-[#86868b] text-center">
-          <span>Pehle se account hai? </span>
-          <button type="button" onclick="switchAuthMode('login')" class="text-[#F0D9B5] font-semibold hover:underline cursor-pointer">VIP Sign In Karein</button>
+          <span>Pehle se purana account hai? </span>
+          <button type="button" onclick="switchAuthMode('login')" class="text-[#F0D9B5] font-semibold hover:underline cursor-pointer">Purana Account Wapas Login Karein</button>
         </div>
       </form>
 
-      <!-- LOGIN FORM -->
-      <form id="loginForm" onsubmit="handleUserLogin(event)" class="hidden space-y-3.5 text-left text-xs">
+      <!-- LOGIN FORM (PURANA ACCOUNT WAPAS LOGIN: USER NAME + EMAIL ID + EMAIL OTP + PASSWORD) -->
+      <form id="loginForm" onsubmit="handleUserLogin(event)" class="hidden space-y-3 text-left text-xs">
+        <div class="p-2.5 rounded-xl bg-[#F0D9B5]/10 border border-[#F0D9B5]/30 flex items-center justify-between gap-2 text-[10px]">
+          <span class="text-[#F0D9B5] font-semibold flex items-center gap-1.5">
+            <i data-lucide="history" class="w-3.5 h-3.5 flex-shrink-0"></i>
+            <span>Purana account aur uske sare purane orders wapas payein</span>
+          </span>
+          <button type="button" id="loginChangeCredsBtn" onclick="window.resetLoginOtpVerification(false)" class="hidden text-white/80 hover:text-white underline font-bold flex-shrink-0 cursor-pointer">Change</button>
+        </div>
+
+        <!-- 1. USER NAME -->
         <div>
-          <label class="block text-[11px] font-semibold text-white/90 mb-1">User Email ya Username *</label>
+          <label class="block text-[11px] font-semibold text-white/90 mb-1">1. User Name *</label>
           <div class="relative">
             <i data-lucide="user" class="absolute left-3.5 top-3 w-4 h-4 text-[#86868b]"></i>
-            <input type="text" id="loginIdentifier" required placeholder="User Email ya Username" class="w-full pl-10 pr-3.5 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+            <input type="text" id="loginUsername" required placeholder="Apna Purana User Name dalein" class="w-full pl-10 pr-3.5 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+          </div>
+          <p class="text-[9px] text-[#86868b] mt-0.5">Account banate waqt jo User Name rakha tha wahi dalein</p>
+        </div>
+
+        <!-- 2. EMAIL ID + SEND OTP -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-[11px] font-semibold text-white/90">2. Email ID *</label>
+            <span id="loginEmailStatusBadge" class="hidden inline-flex items-center gap-1 text-[9px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+              <i data-lucide="check" class="w-2.5 h-2.5"></i>
+              <span>OTP Verified ✓</span>
+            </span>
+          </div>
+          <div class="relative flex items-center">
+            <i data-lucide="mail" class="absolute left-3 top-3 w-3.5 h-3.5 text-[#86868b]"></i>
+            <input type="email" id="loginEmail" required placeholder="Purani Email ID (name@email.com)" class="w-full pl-9 pr-24 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+            <button type="button" id="btnSendLoginOtp" onclick="window.sendOtpFromLoginForm()" class="absolute right-1.5 top-1.5 px-2.5 py-1.5 bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-110 text-[#1A1A1F] text-[10px] font-extrabold rounded-lg transition-all shadow flex items-center gap-1 cursor-pointer active:scale-95">
+              <span id="btnSendLoginOtpText">Send OTP</span>
+              <i data-lucide="send" class="w-2.5 h-2.5"></i>
+            </button>
+          </div>
+          <p id="loginEmailHelperText" class="text-[9px] text-[#86868b] mt-0.5">Purane email par aane wale OTP ke liye "Send OTP" par tap karein</p>
+        </div>
+
+        <!-- 3. EMAIL ID PAR AANE WALE OTP -->
+        <div id="loginInlineOtpSection" class="p-3.5 rounded-2xl bg-gradient-to-b from-white/[0.05] to-black/80 border border-[#F0D9B5]/40 space-y-2.5 transition-all">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span class="text-[11px] font-bold text-white tracking-wide">3. Email OTP (Email par aaya OTP) *</span>
+            </div>
+            <div class="flex items-center gap-1 text-[10px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">
+              <i data-lucide="clock" class="w-3 h-3 text-amber-400"></i>
+              <b id="loginInlineCountdownTimer" class="font-extrabold">Ready</b>
+            </div>
+          </div>
+
+          <div id="loginOtpEntryFieldsWrap" class="space-y-2.5">
+            <p id="loginInlineTargetEmail" class="text-[10px] text-[#86868b]">Pehle "Send OTP" par tap karein</p>
+
+            <!-- 6 DIGIT OTP INPUT SLOTS -->
+            <div class="flex items-center justify-between gap-1.5 sm:gap-2" id="loginInlineOtpBoxes">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="0" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner" autocomplete="one-time-code">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="1" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="2" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="3" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="4" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" data-login-inline-index="5" class="login-inline-otp-box w-9 h-11 sm:w-11 sm:h-12 text-center font-mono text-lg font-bold bg-black/90 border border-white/[0.2] rounded-xl text-white focus:outline-none focus:border-[#F0D9B5] focus:ring-1 focus:ring-[#F0D9B5] transition-all shadow-inner">
+            </div>
+
+            <div id="loginInlineOtpError" class="text-rose-400 text-[11px] hidden text-center font-medium p-2 bg-rose-950/40 rounded-lg border border-rose-800/40 leading-relaxed"></div>
+
+            <button type="button" id="btnVerifyLoginInlineOtp" onclick="window.verifyOtpFromLoginForm()" class="w-full py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-[#F0D9B5]/40 text-[#F0D9B5] font-bold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95">
+              <span id="btnVerifyLoginInlineOtpText">Verify Email OTP</span>
+              <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
+            </button>
+
+            <div class="flex items-center justify-between text-[10px] text-[#86868b] pt-1 border-t border-white/[0.06]">
+              <span>🔒 5 galat attempts par <b>12 ghante</b> lock</span>
+              <div class="flex items-center gap-1.5">
+                <span id="loginInlineResendStatus" class="hidden font-mono text-[#86868b]">Resend: <b id="loginInlineResendSeconds">60s</b></span>
+                <button type="button" id="btnResendLoginInlineOtp" onclick="window.resendOtpFromLoginForm()" class="text-[#F0D9B5] font-semibold hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer">Resend OTP</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="loginInlineOtpVerifiedBanner" class="hidden p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-2">
+            <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
+            <span>✓ Email &amp; OTP Verified! Ab apna Password daalkar Purana Account Login karein.</span>
           </div>
         </div>
 
-        <div>
+        <!-- 4. USER PASSWORD -->
+        <div id="loginPasswordGroup">
           <label class="block text-[11px] font-semibold text-white/90 mb-1 flex items-center justify-between">
-            <span>Password *</span>
-            <button type="button" onclick="showToast('Password yaad nahi to apna email par Send OTP karein, instant login ho jayega!')" class="text-[10px] text-[#F0D9B5] hover:underline cursor-pointer">Forgot?</button>
+            <span>4. Password *</span>
+            <button type="button" onclick="window.toggleLoginForgotMode(true)" class="text-[10px] text-[#F0D9B5] hover:underline cursor-pointer">Forgot Password? Reset Karein</button>
           </label>
           <div class="relative">
             <i data-lucide="lock" class="absolute left-3.5 top-3 w-3.5 h-3.5 text-[#86868b]"></i>
-            <input type="password" id="loginPassword" required placeholder="Password" class="w-full pl-10 pr-9 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+            <input type="password" id="loginPassword" required placeholder="Apna Purana Password dalein" class="w-full pl-10 pr-9 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
             <button type="button" onclick="togglePasswordVisibility('loginPassword', 'loginPassEyeIcon')" class="absolute right-3 top-2.5 text-[#86868b] hover:text-white cursor-pointer">
               <i id="loginPassEyeIcon" data-lucide="eye" class="w-4 h-4"></i>
             </button>
           </div>
         </div>
 
-        <button type="submit" class="w-full py-3.5 rounded-full apple-glass-btn-primary text-white text-xs font-bold transition-all shadow-lg shadow-[#F0D9B5]/25 flex items-center justify-center gap-2 cursor-pointer hover:scale-[1.02] active:scale-[0.98]">
-          <span>Sign In & Continue</span>
+        <!-- OPTIONAL INLINE FORGOT PASSWORD RESET PANEL -->
+        <div id="loginForgotResetBox" class="hidden p-3.5 rounded-2xl bg-amber-500/5 border border-amber-400/30 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-[#F0D9B5]">Naya Password Set Karein (via Email OTP)</span>
+            <button type="button" onclick="window.toggleLoginForgotMode(false)" class="text-[10px] text-[#86868b] hover:text-white underline cursor-pointer">Purana Password Yaad Hai</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div class="relative">
+              <i data-lucide="lock" class="absolute left-3 top-3 w-3.5 h-3.5 text-[#86868b]"></i>
+              <input type="password" id="loginNewPassword" minlength="6" placeholder="Naya Password (min 6)" class="w-full pl-9 pr-9 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+              <button type="button" onclick="togglePasswordVisibility('loginNewPassword', 'loginNewPassEyeIcon')" class="absolute right-2.5 top-2.5 text-[#86868b] hover:text-white cursor-pointer">
+                <i id="loginNewPassEyeIcon" data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <div class="relative">
+              <i data-lucide="shield-check" class="absolute left-3 top-3 w-3.5 h-3.5 text-[#86868b]"></i>
+              <input type="password" id="loginConfirmNewPassword" minlength="6" placeholder="Confirm Naya Password" class="w-full pl-9 pr-9 py-2.5 bg-black/70 border border-white/[0.12] rounded-xl text-white placeholder-[#6e6e73] text-xs focus:outline-none focus:border-[#F0D9B5]">
+              <button type="button" onclick="togglePasswordVisibility('loginConfirmNewPassword', 'loginConfirmNewPassEyeIcon')" class="absolute right-2.5 top-2.5 text-[#86868b] hover:text-white cursor-pointer">
+                <i id="loginConfirmNewPassEyeIcon" data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          <button type="button" id="btnResetPasswordLogin" onclick="window.handleForgotResetSubmit()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-110 text-[#1A1A1F] font-extrabold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>OTP Verify Karke Password Reset &amp; Login Karein</span>
+          </button>
+        </div>
+
+        <button type="submit" id="btnLoginSubmit" class="w-full py-3.5 rounded-full apple-glass-btn-primary text-white text-xs font-bold transition-all shadow-lg shadow-[#F0D9B5]/25 flex items-center justify-center gap-2 cursor-pointer hover:scale-[1.02] active:scale-[0.98]">
+          <span>Purana Account Wapas Login Karein</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </button>
 
-        <div class="pt-2 text-[11px] text-[#86868b] text-center">
-          <span>Naye customer hain? </span>
-          <button type="button" onclick="switchAuthMode('register')" class="text-[#F0D9B5] font-semibold hover:underline cursor-pointer">Naya VIP Account Banayein</button>
+        <div class="pt-1 text-[11px] text-[#86868b] text-center space-y-1">
+          <p class="text-[10px] text-emerald-400/90">✓ Login hote hi aapke is account ke sare purane orders automatically dikh jayenge</p>
+          <div>
+            <span>Naye customer hain? </span>
+            <button type="button" onclick="switchAuthMode('register')" class="text-[#F0D9B5] font-semibold hover:underline cursor-pointer">Naya VIP Account Banayein</button>
+          </div>
         </div>
       </form>
 
@@ -2801,6 +2916,7 @@
           updateNavUserProfile(data.user);
           updateProfileModalHeader(data.user);
           if (typeof updateStoreVvipPricing === 'function') updateStoreVvipPricing();
+          if (typeof updateUserOrdersBadge === 'function') updateUserOrdersBadge();
           renderCart();
           return data.user;
         }
@@ -5181,8 +5297,12 @@
         if (tabReg) tabReg.className = 'py-2.5 rounded-lg font-medium text-[#86868b] hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer';
         if (formLog) { formLog.classList.remove('hidden'); formLog.style.display = 'block'; }
         if (formReg) { formReg.classList.add('hidden'); formReg.style.display = 'none'; }
-        if (title) title.textContent = 'Welcome Back! VIP Sign In';
-        if (subtitle) subtitle.textContent = 'Apne account me login karein aur exclusive gaming merch order karein.';
+        if (title) title.textContent = 'Purana Account Wapas Login';
+        if (subtitle) subtitle.textContent = 'User Name, Email ID, Email OTP aur Password daalkar purana account aur sare purane orders wapas payein.';
+        toggleLoginForgotMode(false);
+        if (window.firebaseAuthService && typeof window.firebaseAuthService.setupOtpInputHandlers === 'function') {
+          window.firebaseAuthService.setupOtpInputHandlers('.login-inline-otp-box');
+        }
       } else {
         if (tabsContainer) tabsContainer.classList.remove('hidden');
         if (authOtpSection) { authOtpSection.classList.add('hidden'); authOtpSection.style.display = 'none'; }
@@ -5565,17 +5685,135 @@
       }
     }
 
+    function toggleLoginForgotMode(showForgot = false) {
+      const passGroup = document.getElementById('loginPasswordGroup');
+      const passInput = document.getElementById('loginPassword');
+      const forgotBox = document.getElementById('loginForgotResetBox');
+      const submitBtn = document.getElementById('btnLoginSubmit');
+      if (showForgot) {
+        if (passGroup) passGroup.classList.add('hidden');
+        if (passInput) passInput.required = false;
+        if (forgotBox) forgotBox.classList.remove('hidden');
+        if (submitBtn) submitBtn.classList.add('hidden');
+      } else {
+        if (passGroup) passGroup.classList.remove('hidden');
+        if (passInput) passInput.required = true;
+        if (forgotBox) forgotBox.classList.add('hidden');
+        if (submitBtn) submitBtn.classList.remove('hidden');
+      }
+      if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+    }
+    window.toggleLoginForgotMode = toggleLoginForgotMode;
+
+    function completeReturningLoginNavigation(loginRes) {
+      if (!loginRes || !loginRes.success || !loginRes.user) return;
+      const user = loginRes.user;
+      const hasAddr = Boolean(user.address || user.street || user.addressCompleted);
+      const checkoutModal = document.getElementById('checkoutModal');
+      const isCheckoutOpen = Boolean(checkoutModal && !checkoutModal.classList.contains('hidden'));
+      const openOrdersRequested = Boolean(window._openOrdersAfterAuth);
+      window._openOrdersAfterAuth = false;
+
+      if (!hasAddr) {
+        setTimeout(() => { openUserAddressModal(user); }, 400);
+        return;
+      }
+      if (window._reopenVvipAfterAuth) {
+        window._reopenVvipAfterAuth = false;
+        setTimeout(() => openVvipModal(), 350);
+        return;
+      }
+      if (!isCheckoutOpen && (openOrdersRequested || Number(loginRes.ordersCount) > 0)) {
+        setTimeout(() => { openProfileModal('orders'); }, 350);
+      }
+    }
+
+    async function handleForgotResetSubmit() {
+      const userInput = document.getElementById('loginUsername');
+      const emailInput = document.getElementById('loginEmail');
+      const newPassInput = document.getElementById('loginNewPassword');
+      const confirmPassInput = document.getElementById('loginConfirmNewPassword');
+
+      const username = userInput ? userInput.value.trim() : '';
+      const email = emailInput ? emailInput.value.trim().toLowerCase() : '';
+      const newPassword = newPassInput ? newPassInput.value : '';
+      const confirmPassword = confirmPassInput ? confirmPassInput.value : '';
+
+      if (!username || username.length < 2) {
+        showToast('Kripya apna purana User Name dalein.');
+        safeFocus(userInput);
+        return;
+      }
+      if (!email || !isValidEmailFormat(email)) {
+        showToast('Kripya valid purani Email ID dalein.');
+        safeFocus(emailInput);
+        return;
+      }
+      if (!newPassword || newPassword.length < 6) {
+        showToast('Naya password kam se kam 6 characters ka hona chahiye.');
+        safeFocus(newPassInput);
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        showToast('❌ Naya Password aur Confirm Password match nahi kar rahe!');
+        safeFocus(confirmPassInput);
+        return;
+      }
+
+      const btn = document.getElementById('btnResetPasswordLogin');
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>⏳ Resetting Password &amp; Logging In...</span>';
+      }
+      try {
+        const res = await window.firebaseAuthService.handleResetPasswordLogin({ username, email, newPassword });
+        toggleLoginForgotMode(false);
+        completeReturningLoginNavigation(res);
+      } catch (err) {
+        showToast(err.message || 'Password reset nahi ho saka.');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+      }
+    }
+    window.handleForgotResetSubmit = handleForgotResetSubmit;
+
     async function handleUserLogin(e) {
       if (e && e.preventDefault) e.preventDefault();
-      const identInput = document.getElementById('loginIdentifier');
+      const forgotBox = document.getElementById('loginForgotResetBox');
+      if (forgotBox && !forgotBox.classList.contains('hidden')) {
+        await handleForgotResetSubmit();
+        return;
+      }
+
+      const userInput = document.getElementById('loginUsername');
+      const emailInput = document.getElementById('loginEmail');
       const passInput = document.getElementById('loginPassword');
 
-      const rawIdent = identInput ? identInput.value.trim() : '';
+      const username = userInput ? userInput.value.trim() : '';
+      const email = emailInput ? emailInput.value.trim().toLowerCase() : '';
       const password = passInput ? passInput.value.trim() : '';
 
-      if (!rawIdent) {
-        showToast('Kripya apna User Email ya Username dalein.');
-        safeFocus(identInput);
+      if (!username || username.length < 2) {
+        showToast('Kripya apna purana User Name dalein.');
+        safeFocus(userInput);
+        return;
+      }
+      if (!email || !isValidEmailFormat(email)) {
+        showToast('Kripya apni purani valid Email ID dalein.');
+        safeFocus(emailInput);
+        return;
+      }
+
+      const otpVerifiedNow = Boolean(window.firebaseAuthService && window.firebaseAuthService.isLoginOtpVerified());
+      const inlineOtpCode = window.firebaseAuthService ? window.firebaseAuthService.getLoginInlineOtpCode() : '';
+      if (!otpVerifiedNow && (!inlineOtpCode || !/^\d{6}$/.test(inlineOtpCode))) {
+        showToast('✉️ Pehle Email ID par "Send OTP" dabayein aur email par aaya 6-digit OTP dalein.');
+        const firstBox = document.querySelector('#loginInlineOtpBoxes .login-inline-otp-box');
+        if (firstBox) safeFocus(firstBox);
         return;
       }
 
@@ -5594,29 +5832,18 @@
       const originalBtnHtml = submitBtn ? submitBtn.innerHTML : '';
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.innerHTML = `<span class="flex items-center gap-2 justify-center"><i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Logging in...</span></span>`;
+        submitBtn.innerHTML = `<span class="flex items-center gap-2 justify-center"><i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Logging into Old Account...</span></span>`;
         if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
       }
 
       try {
         const loginRes = await window.firebaseAuthService.handleLogin({
-          identifier: rawIdent,
-          password: password
+          username: username,
+          email: email,
+          password: password,
+          otp: inlineOtpCode
         });
-
-        // If user logged in successfully and has not filled address yet, open address onboarding modal
-        if (loginRes && loginRes.success && loginRes.user) {
-          const user = loginRes.user;
-          const hasAddr = Boolean(user.address || user.street || user.addressCompleted);
-          if (!hasAddr) {
-            setTimeout(() => {
-              openUserAddressModal(user);
-            }, 400);
-          } else if (window._reopenVvipAfterAuth) {
-            window._reopenVvipAfterAuth = false;
-            setTimeout(() => openVvipModal(), 350);
-          }
-        }
+        completeReturningLoginNavigation(loginRes);
       } catch (err) {
         showToast(err.message || 'Login failed.');
       } finally {
@@ -5782,9 +6009,13 @@
       toggleUserProfileDropdown(false);
       updateNavGuestProfile();
       updateUserOrdersBadge();
+      window._openOrdersAfterAuth = false;
+      if (window.firebaseAuthService && typeof window.firebaseAuthService.resetLoginOtpVerification === 'function') {
+        window.firebaseAuthService.resetLoginOtpVerification(true);
+      }
       lockStoreContent();
       setTimeout(() => {
-        openAuthModal('register');
+        openAuthModal('login');
       }, 300);
     }
 
@@ -6030,8 +6261,9 @@
       if (!tab) tab = 'orders';
       const curUser = getCurrentUser();
       if (!curUser) {
+        window._openOrdersAfterAuth = true;
         openAuthModal('login');
-        showToast('Apne orders dekhne ke liye pehle Sign In karein.');
+        showToast('Apne purane orders dekhne ke liye pehle Purana Account Login karein.');
         return;
       }
 

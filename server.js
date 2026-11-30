@@ -98,6 +98,7 @@ const memoryStore = {
   loginAttempts: new Map(),
   rateLimits: new Map(),
   verifiedEmails: new Map(),
+  loginOtpProofs: new Map(),
   users: new Map()
 };
 
@@ -328,6 +329,142 @@ function normalizeEmail(email) {
   return String(email).trim().toLowerCase();
 }
 
+function normalizeUsernameCompare(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function signHmacPayload(payload) {
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigHex = crypto.createHmac('sha256', OTP_SECRET).update(payloadB64).digest('hex');
+  return `${payloadB64}.${sigHex}`;
+}
+
+function verifyHmacPayload(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigHex] = parts;
+  const expectedSigHex = crypto.createHmac('sha256', OTP_SECRET).update(payloadB64).digest('hex');
+  if (!timingSafeCompare(sigHex, expectedSigHex)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!payload || !payload.exp || Date.now() > Number(payload.exp)) {
+      return null;
+    }
+    return payload;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function resolveReturningAccountByEmailAndUsername(normEmail, enteredUsername) {
+  if (!auth) {
+    return { ok: false, status: 503, error: 'Authentication service ready nahi hai.' };
+  }
+  const cleanUserInput = normalizeUsernameCompare(enteredUsername);
+  if (!cleanUserInput || cleanUserInput.length < 2) {
+    return { ok: false, status: 400, error: 'Kripya apna purana User Name dalein (minimum 2 characters).' };
+  }
+
+  let userRecord = null;
+  try {
+    userRecord = await auth.getUserByEmail(normEmail);
+  } catch (err) {
+    if (err.code === 'auth/user-not-found') {
+      return {
+        ok: false,
+        status: 404,
+        notFound: true,
+        error: 'Is Email ID se koi purana account nahi mila. Kripya email check karein ya Naya Account banayein.'
+      };
+    }
+    throw err;
+  }
+
+  let docData = { ...(memoryStore.users.get(userRecord.uid) || {}) };
+  if (db) {
+    try {
+      const snap = await db.collection('users').doc(userRecord.uid).get();
+      if (snap.exists) {
+        docData = { ...docData, ...(snap.data() || {}) };
+      }
+    } catch (e) {}
+  }
+
+  const candidates = [docData.username, docData.name, userRecord.displayName]
+    .map(normalizeUsernameCompare)
+    .filter(Boolean);
+
+  if (candidates.length > 0 && !candidates.includes(cleanUserInput)) {
+    return {
+      ok: false,
+      status: 400,
+      usernameMismatch: true,
+      error: 'Is Email ID par yeh User Name match nahi kar raha. Kripya apna purana User Name sahi dalein.'
+    };
+  }
+
+  return { ok: true, userRecord, docData };
+}
+
+async function issueLoginOtpProof(normEmail, uid) {
+  const now = Date.now();
+  const expiresAt = now + 20 * 60 * 1000;
+  const jti = crypto.randomBytes(12).toString('hex');
+  const record = {
+    jti,
+    email: normEmail,
+    uid,
+    issuedAt: now,
+    expiresAt
+  };
+  memoryStore.loginOtpProofs.set(normEmail, record);
+  if (db) {
+    try {
+      await db.collection('loginOtpProofs').doc(normEmail).set(record);
+    } catch (e) {}
+  }
+  return signHmacPayload({
+    purpose: 'returning_login_otp',
+    email: normEmail,
+    uid,
+    jti,
+    iat: now,
+    exp: expiresAt
+  });
+}
+
+async function verifyLoginOtpProof(token, normEmail, uid) {
+  const payload = verifyHmacPayload(token);
+  if (!payload || payload.purpose !== 'returning_login_otp' || payload.email !== normEmail || payload.uid !== uid || !payload.jti) {
+    return false;
+  }
+
+  let stored = null;
+  if (db) {
+    try {
+      const snap = await db.collection('loginOtpProofs').doc(normEmail).get();
+      if (snap.exists) stored = snap.data() || null;
+    } catch (e) {}
+  }
+  if (!stored && memoryStore.loginOtpProofs.has(normEmail)) {
+    stored = memoryStore.loginOtpProofs.get(normEmail);
+  }
+  if (!stored || stored.jti !== payload.jti || Number(stored.expiresAt) <= Date.now()) {
+    return false;
+  }
+  return true;
+}
+
+async function clearLoginOtpProof(normEmail) {
+  memoryStore.loginOtpProofs.delete(normEmail);
+  if (db) {
+    try {
+      await db.collection('loginOtpProofs').doc(normEmail).delete();
+    } catch (e) {}
+  }
+}
+
 /**
  * Check if an email account is currently under the 12-hour lockout.
  * Automatically clears and resets the lock after 12 hours have passed.
@@ -482,32 +619,17 @@ function hashSha256Hex(val) {
 }
 
 function createAdminToken() {
-  const payload = {
+  return signHmacPayload({
     role: 'admin',
     iat: Date.now(),
     exp: Date.now() + ADMIN_TOKEN_TTL_MS
-  };
-  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sigHex = crypto.createHmac('sha256', OTP_SECRET).update(payloadB64).digest('hex');
-  return `${payloadB64}.${sigHex}`;
+  });
 }
 
 function verifyAdminToken(token) {
-  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [payloadB64, sigHex] = parts;
-  const expectedSigHex = crypto.createHmac('sha256', OTP_SECRET).update(payloadB64).digest('hex');
-  if (!timingSafeCompare(sigHex, expectedSigHex)) return null;
-  try {
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
-    if (!payload || payload.role !== 'admin' || !payload.exp || Date.now() > Number(payload.exp)) {
-      return null;
-    }
-    return payload;
-  } catch (e) {
-    return null;
-  }
+  const payload = verifyHmacPayload(token);
+  if (!payload || payload.role !== 'admin') return null;
+  return payload;
 }
 
 function requireAdminAuth(req, res, next) {
@@ -743,6 +865,259 @@ async function sendOtpInternal(email, uid) {
     expiresAt,
     waitSeconds: 60,
     message: 'OTP aapki email par bhej diya gaya hai (15 minutes validity).'
+  };
+}
+
+/**
+ * Shared single-use OTP verifier with 15-min expiry, HMAC timing-safe compare,
+ * and 5-attempt 12-hour lockout enforcement.
+ */
+async function verifyOtpCodeFromStore(normEmail, cleanOtp) {
+  const now = Date.now();
+
+  const lockStatus = await getAccountLockStatus(normEmail);
+  if (lockStatus.isLocked) {
+    return {
+      ok: false,
+      status: 429,
+      body: {
+        success: false,
+        locked: true,
+        remainingWaitSeconds: lockStatus.remainingWaitSeconds,
+        error: lockStatus.error
+      }
+    };
+  }
+
+  let otpData = null;
+  let otpDocRef = null;
+  if (db) {
+    try {
+      otpDocRef = db.collection('otp').doc(normEmail);
+      const snap = await otpDocRef.get();
+      if (snap.exists) otpData = snap.data();
+    } catch (e) {}
+  }
+  if (!otpData && memoryStore.otps.has(normEmail)) {
+    otpData = memoryStore.otps.get(normEmail);
+  }
+
+  if (!otpData) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        success: false,
+        error: 'Koi active OTP nahi mila ya OTP expire ho chuka hai. Kripya "Send / Resend OTP" par tap karein.',
+        expired: true
+      }
+    };
+  }
+
+  const expiresAt = Number(otpData.expiresAt) || 0;
+  const currentAttempts = Number(otpData.attempts) || 0;
+
+  if (now > expiresAt) {
+    if (otpDocRef) { try { await otpDocRef.delete(); } catch (e) {} }
+    memoryStore.otps.delete(normEmail);
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        success: false,
+        error: 'OTP expire ho chuka hai (15 minutes limit pass ho gayi). Kripya naya OTP mangwayein.',
+        expired: true
+      }
+    };
+  }
+
+  const candidateHash = hashOtp(cleanOtp);
+  const isMatch = timingSafeCompare(candidateHash, otpData.hash);
+
+  if (!isMatch) {
+    const updatedAttempts = currentAttempts + 1;
+    const remainingAttempts = Math.max(0, 5 - updatedAttempts);
+
+    if (updatedAttempts >= 5) {
+      const lockUntil = now + LOCKOUT_DURATION_MS;
+      if (otpDocRef) { try { await otpDocRef.delete(); } catch (e) {} }
+      memoryStore.otps.delete(normEmail);
+      await clearLoginOtpProof(normEmail);
+
+      const lockRec = {
+        attempts: updatedAttempts,
+        lockUntil: lockUntil,
+        lastFailedAt: now,
+        email: normEmail,
+        lockReason: 'otp_failed'
+      };
+      memoryStore.loginAttempts.set(normEmail, lockRec);
+      if (db) {
+        try { await db.collection('loginAttempts').doc(normEmail).set(lockRec); } catch (e) {}
+      }
+
+      return {
+        ok: false,
+        status: 429,
+        body: {
+          success: false,
+          locked: true,
+          expired: true,
+          maxAttemptsExceeded: true,
+          remainingWaitSeconds: LOCKOUT_DURATION_SECONDS,
+          error: 'Aapne 5 baar galat OTP enter kiya hai. Aapki limit poori ho gayi hai aur account ko 12 ghante ke liye lock kar diya gaya hai. Ab yeh 12 ghante baad update hoga.'
+        }
+      };
+    }
+
+    otpData.attempts = updatedAttempts;
+    memoryStore.otps.set(normEmail, otpData);
+    if (otpDocRef) {
+      try {
+        await otpDocRef.update({ attempts: (admin.firestore ? admin.firestore.FieldValue.increment(1) : updatedAttempts) });
+      } catch (e) {}
+    }
+
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        success: false,
+        remainingAttempts: remainingAttempts,
+        error: `Galat OTP! Aapke paas ${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} baaki hain. 5 galat attempts par account 12 ghante ke liye lock ho jayega.`
+      }
+    };
+  }
+
+  if (otpDocRef) { try { await otpDocRef.delete(); } catch (e) {} }
+  memoryStore.otps.delete(normEmail);
+  if (db) {
+    try { await db.collection('loginAttempts').doc(normEmail).delete(); } catch (e) {}
+  }
+  memoryStore.loginAttempts.delete(normEmail);
+
+  return { ok: true, uid: otpData.uid || null };
+}
+
+/**
+ * Track failed password attempts and lock account for 12 hours after 5 failures.
+ */
+async function recordFailedPasswordAttempt(normEmail) {
+  const now = Date.now();
+  const attemptsRef = db ? db.collection('loginAttempts').doc(normEmail) : null;
+  let cur = Number((memoryStore.loginAttempts.get(normEmail) || {}).attempts) || 0;
+  if (attemptsRef) {
+    try {
+      const snapAgain = await attemptsRef.get();
+      if (snapAgain.exists) cur = Math.max(cur, Number(snapAgain.data().attempts) || 0);
+    } catch (e) {}
+  }
+  const newAttempts = cur + 1;
+  const remaining = Math.max(0, 5 - newAttempts);
+
+  if (newAttempts >= 5) {
+    const lockUntil = now + LOCKOUT_DURATION_MS;
+    const lockRecord = {
+      attempts: newAttempts,
+      lockUntil: lockUntil,
+      lastFailedAt: now,
+      email: normEmail,
+      lockReason: 'password_failed'
+    };
+    memoryStore.loginAttempts.set(normEmail, lockRecord);
+    if (attemptsRef) {
+      try { await attemptsRef.set(lockRecord); } catch (e) {}
+    }
+    await clearLoginOtpProof(normEmail);
+    return {
+      status: 429,
+      body: {
+        success: false,
+        locked: true,
+        remainingWaitSeconds: LOCKOUT_DURATION_SECONDS,
+        error: '5 galat login attempts poore ho gaye. Account ko 12 ghante ke liye lock kar diya gaya hai. Ab yeh 12 ghante baad update hoga.'
+      }
+    };
+  }
+
+  const attemptRecord = {
+    attempts: newAttempts,
+    lastFailedAt: now,
+    email: normEmail
+  };
+  memoryStore.loginAttempts.set(normEmail, attemptRecord);
+  if (attemptsRef) {
+    try { await attemptsRef.set(attemptRecord, { merge: true }); } catch (e) {}
+  }
+
+  return {
+    status: 401,
+    body: {
+      success: false,
+      remainingAttempts: remaining,
+      error: `Galat password! Aapke paas ${remaining} attempt${remaining === 1 ? '' : 's'} baaki hain. 5 galat attempts par account 12 ghante ke liye lock ho jayega.`
+    }
+  };
+}
+
+/**
+ * Fetch all orders strictly belonging to a specific Firebase UID (newest first).
+ */
+async function fetchOrdersForUid(uid) {
+  if (!db || !uid) return [];
+  const orderMap = new Map();
+  const uidSnap1 = await db.collection('orders').where('userId', '==', uid).get().catch(() => null);
+  if (uidSnap1) uidSnap1.forEach(d => {
+    const data = d.data() || {};
+    const owner = data.userId || data.customerUid || '';
+    if (owner === uid) orderMap.set(d.id, { ...data, orderId: data.orderId || d.id });
+  });
+  const uidSnap2 = await db.collection('orders').where('customerUid', '==', uid).get().catch(() => null);
+  if (uidSnap2) uidSnap2.forEach(d => {
+    const data = d.data() || {};
+    const owner = data.userId || data.customerUid || '';
+    if (owner === uid) orderMap.set(d.id, { ...data, orderId: data.orderId || d.id });
+  });
+
+  const orders = Array.from(orderMap.values()).map(o => ({
+    ...o,
+    createdAt: o.createdAt && typeof o.createdAt.toDate === 'function' ? o.createdAt.toDate().toISOString() : (o.createdAt || null),
+    updatedAt: o.updatedAt && typeof o.updatedAt.toDate === 'function' ? o.updatedAt.toDate().toISOString() : (o.updatedAt || null)
+  }));
+  orders.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  return orders;
+}
+
+/**
+ * Build unified verified login response containing Firebase custom token,
+ * normalized user profile, and all historical orders belonging to that UID.
+ */
+async function finalizeUserLoginPayload(uid, userRecord, extraFields = {}) {
+  if (auth && userRecord && !userRecord.emailVerified) {
+    try { await auth.updateUser(uid, { emailVerified: true }); } catch (e) {}
+  }
+  if (db) {
+    try {
+      await db.collection('users').doc(uid).set({
+        emailVerified: true,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      }, { merge: true });
+    } catch (e) {}
+  }
+
+  const [customToken, fullUserProfile, orders] = await Promise.all([
+    auth.createCustomToken(uid),
+    getNormalizedUserProfile(uid, userRecord, { emailVerified: true }),
+    fetchOrdersForUid(uid)
+  ]);
+
+  return {
+    success: true,
+    customToken,
+    user: fullUserProfile,
+    orders,
+    ordersCount: orders.length,
+    ...extraFields
   };
 }
 
@@ -1017,120 +1392,13 @@ app.post('/api/auth/verify-otp', otpLimiter, async (req, res) => {
     const normEmail = normalizeEmail(email);
     const now = Date.now();
 
-    // 1. Check 12-hour lockout first
-    const lockStatus = await getAccountLockStatus(normEmail);
-    if (lockStatus.isLocked) {
-      return res.status(429).json({
-        success: false,
-        locked: true,
-        remainingWaitSeconds: lockStatus.remainingWaitSeconds,
-        error: lockStatus.error
-      });
+    const otpCheck = await verifyOtpCodeFromStore(normEmail, cleanOtp);
+    if (!otpCheck.ok) {
+      return res.status(otpCheck.status).json(otpCheck.body);
     }
 
-    let otpData = null;
-    let otpDocRef = null;
-
-    if (db) {
-      try {
-        otpDocRef = db.collection('otp').doc(normEmail);
-        const snap = await otpDocRef.get();
-        if (snap.exists) otpData = snap.data();
-      } catch (e) {}
-    }
-
-    if (!otpData && memoryStore.otps.has(normEmail)) {
-      otpData = memoryStore.otps.get(normEmail);
-    }
-
-    if (!otpData) {
-      return res.status(400).json({
-        success: false,
-        error: 'Koi active OTP nahi mila ya OTP expire ho chuka hai. Kripya "Resend OTP" par tap karein.',
-        expired: true
-      });
-    }
-
-    const expiresAt = Number(otpData.expiresAt) || 0;
-    const currentAttempts = Number(otpData.attempts) || 0;
-
-    // 2. Strict 15-minute expiry check
-    if (now > expiresAt) {
-      if (otpDocRef) { try { await otpDocRef.delete(); } catch(e) {} }
-      memoryStore.otps.delete(normEmail);
-      return res.status(400).json({
-        success: false,
-        error: 'OTP expire ho chuka hai (15 minutes limit pass ho gayi). Kripya naya OTP mangwayein.',
-        expired: true
-      });
-    }
-
-    // 3. Compute HMAC-SHA256 hash using OTP_SECRET & compare
-    const candidateHash = hashOtp(cleanOtp);
-    const storedHash = otpData.hash;
-    const isMatch = timingSafeCompare(candidateHash, storedHash);
-
-    if (!isMatch) {
-      const updatedAttempts = currentAttempts + 1;
-      const remainingAttempts = Math.max(0, 5 - updatedAttempts);
-
-      if (updatedAttempts >= 5) {
-        // 5 FAILED OTP ATTEMPTS -> LOCK ACCOUNT FOR 12 HOURS!
-        const lockUntil = now + LOCKOUT_DURATION_MS;
-        if (otpDocRef) { try { await otpDocRef.delete(); } catch(e) {} }
-        memoryStore.otps.delete(normEmail);
-
-        const lockRec = {
-          attempts: updatedAttempts,
-          lockUntil: lockUntil,
-          lastFailedAt: now,
-          email: normEmail,
-          lockReason: 'otp_failed'
-        };
-        memoryStore.loginAttempts.set(normEmail, lockRec);
-        if (db) {
-          try {
-            await db.collection('loginAttempts').doc(normEmail).set(lockRec);
-          } catch(e) {}
-        }
-
-        return res.status(429).json({
-          success: false,
-          locked: true,
-          expired: true,
-          maxAttemptsExceeded: true,
-          remainingWaitSeconds: LOCKOUT_DURATION_SECONDS,
-          error: 'Aapne 5 baar galat OTP enter kiya hai. Aapki limit poori ho gayi hai aur account ko 12 ghante ke liye lock kar diya gaya hai. Ab yeh 12 ghante baad update hoga.'
-        });
-      } else {
-        otpData.attempts = updatedAttempts;
-        memoryStore.otps.set(normEmail, otpData);
-        if (otpDocRef) {
-          try {
-            await otpDocRef.update({ attempts: (admin.firestore ? admin.firestore.FieldValue.increment(1) : updatedAttempts) });
-          } catch (e) {}
-        }
-        return res.status(400).json({
-          success: false,
-          remainingAttempts: remainingAttempts,
-          error: `Galat OTP! Aapke paas ${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} baaki hain. 5 galat attempts par account 12 ghante ke liye lock ho jayega.`
-        });
-      }
-    }
-
-    // --- SUCCESSFUL OTP VERIFICATION ---
-    // 1. Single-use: Delete the OTP record immediately
-    if (otpDocRef) { try { await otpDocRef.delete(); } catch(e) {} }
-    memoryStore.otps.delete(normEmail);
-
-    // 2. Clear any failed attempts
-    if (db) {
-      try { await db.collection('loginAttempts').doc(normEmail).delete(); } catch(e) {}
-    }
-    memoryStore.loginAttempts.delete(normEmail);
-
-    // 3. Identify UID
-    let uid = otpData.uid;
+    // Identify UID (if pre-signup, uid will be null)
+    let uid = otpCheck.uid;
     if (!uid && auth) {
       try {
         const u = await auth.getUserByEmail(normEmail);
@@ -1144,13 +1412,11 @@ app.post('/api/auth/verify-otp', otpLimiter, async (req, res) => {
         email: normEmail,
         verified: true,
         verifiedAt: now,
-        expiresAt: now + (60 * 60 * 1000) // 1-hour window to submit registration form
+        expiresAt: now + (60 * 60 * 1000)
       };
       memoryStore.verifiedEmails.set(normEmail, preRec);
       if (db) {
-        try {
-          await db.collection('verifiedEmails').doc(normEmail).set(preRec);
-        } catch(e) {}
+        try { await db.collection('verifiedEmails').doc(normEmail).set(preRec); } catch (e) {}
       }
 
       return res.json({
@@ -1161,13 +1427,12 @@ app.post('/api/auth/verify-otp', otpLimiter, async (req, res) => {
       });
     }
 
-    // 4. Mark user as emailVerified: true in Firebase Auth
-    if (uid && auth) {
-      try {
-        await auth.updateUser(uid, { emailVerified: true });
-      } catch (e) {}
+    let authUser = null;
+    try { authUser = await auth.getUser(uid); } catch (e) {}
+    if (auth && uid) {
+      try { await auth.updateUser(uid, { emailVerified: true }); } catch (e) {}
     }
-    if (uid && db) {
+    if (db && uid) {
       try {
         await db.collection('users').doc(uid).set({
           emailVerified: true,
@@ -1177,29 +1442,12 @@ app.post('/api/auth/verify-otp', otpLimiter, async (req, res) => {
       } catch (e) {}
     }
 
-    // 5. Return Firebase Custom Token & Full Normalized User Profile for client sign-in
-    let customToken = null;
-    let authUser = null;
-    if (uid && auth) {
-      try {
-        authUser = await auth.getUser(uid);
-        customToken = await auth.createCustomToken(uid);
-      } catch (e) {}
-    }
-
-    const normalizedUser = uid
-      ? await getNormalizedUserProfile(uid, authUser, { email: normEmail, emailVerified: true })
-      : null;
-
-    return res.json({
-      success: true,
+    const payload = await finalizeUserLoginPayload(uid, authUser, {
       message: 'Email successfully verify ho gaya! Account fully unlocked.',
-      customToken: customToken,
-      uid: uid,
-      email: normEmail,
-      user: normalizedUser
+      uid,
+      email: normEmail
     });
-
+    return res.json(payload);
   } catch (error) {
     console.error('❌ [Verify OTP Error]:', error);
     return res.status(500).json({ success: false, error: 'OTP verification ke dauraan error aaya.' });
@@ -1207,29 +1455,192 @@ app.post('/api/auth/verify-otp', otpLimiter, async (req, res) => {
 });
 
 /**
+ * Shared helper: verify either single-use returning-login OTP proof token OR raw 6-digit OTP.
+ */
+async function verifyReturningLoginOtpOrProof({ normEmail, uid, otp, otpProofToken }) {
+  if (otpProofToken && typeof otpProofToken === 'string') {
+    const validProof = await verifyLoginOtpProof(otpProofToken.trim(), normEmail, uid);
+    if (validProof) {
+      return { ok: true, proofToken: otpProofToken.trim() };
+    }
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        success: false,
+        otpExpired: true,
+        error: 'Aapka verified OTP session expire ho chuka hai. Kripya email par dubara Send OTP karein.'
+      }
+    };
+  }
+
+  const cleanOtp = String(otp || '').trim();
+  if (!cleanOtp || !/^\d{6}$/.test(cleanOtp)) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        success: false,
+        otpRequired: true,
+        error: 'Kripya pehle email par aaya 6-digit OTP enter aur verify karein.'
+      }
+    };
+  }
+
+  const otpCheck = await verifyOtpCodeFromStore(normEmail, cleanOtp);
+  if (!otpCheck.ok) {
+    return otpCheck;
+  }
+
+  const proofToken = await issueLoginOtpProof(normEmail, uid);
+  return { ok: true, proofToken };
+}
+
+/**
+ * POST /api/auth/send-login-otp
+ * Verifies returning customer's Email ID + User Name match existing account, then emails 6-digit OTP.
+ */
+app.post('/api/auth/send-login-otp', otpLimiter, async (req, res) => {
+  try {
+    const { username, name, email } = req.body || {};
+    const enteredUsername = String(username || name || '').trim();
+    if (!enteredUsername || enteredUsername.length < 2) {
+      return res.status(400).json({ success: false, error: 'Kripya apna purana User Name dalein.' });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ success: false, error: 'Kripya ek valid Email ID enter karein.' });
+    }
+    if (!auth || !db) {
+      return res.status(503).json({ success: false, error: 'Authentication service ready nahi hai.' });
+    }
+
+    const normEmail = normalizeEmail(email);
+    const lockStatus = await getAccountLockStatus(normEmail);
+    if (lockStatus.isLocked) {
+      return res.status(429).json({
+        success: false,
+        locked: true,
+        remainingWaitSeconds: lockStatus.remainingWaitSeconds,
+        error: lockStatus.error
+      });
+    }
+
+    const acct = await resolveReturningAccountByEmailAndUsername(normEmail, enteredUsername);
+    if (!acct.ok) {
+      return res.status(acct.status).json({
+        success: false,
+        notFound: acct.notFound,
+        usernameMismatch: acct.usernameMismatch,
+        error: acct.error
+      });
+    }
+
+    await clearLoginOtpProof(normEmail);
+    const result = await sendOtpInternal(normEmail, acct.userRecord.uid);
+    if (!result.allowed) {
+      return res.status(result.smtpError ? 503 : 429).json({
+        success: false,
+        error: result.error,
+        locked: result.locked,
+        remainingWaitSeconds: result.remainingWaitSeconds,
+        cooldown: result.cooldown,
+        waitSeconds: result.waitSeconds
+      });
+    }
+
+    return res.json({
+      success: true,
+      email: normEmail,
+      expiresAt: result.expiresAt,
+      waitSeconds: result.waitSeconds || 60,
+      message: 'Purana account verify karne ke liye 6-digit OTP aapki email par bhej diya gaya hai!'
+    });
+  } catch (error) {
+    console.error('❌ [Send Login OTP Error]:', error);
+    return res.status(500).json({ success: false, error: 'Login OTP bhejne mein takleef aayi. Kripya dobara try karein.' });
+  }
+});
+
+/**
+ * POST /api/auth/verify-login-otp
+ * Verifies 6-digit Email OTP for returning login without skipping Password verification.
+ * Returns a single-use short-lived otpProofToken bound to email + uid.
+ */
+app.post('/api/auth/verify-login-otp', otpLimiter, async (req, res) => {
+  try {
+    const { username, name, email, otp } = req.body || {};
+    const enteredUsername = String(username || name || '').trim();
+    if (!enteredUsername || enteredUsername.length < 2) {
+      return res.status(400).json({ success: false, error: 'Kripya apna purana User Name dalein.' });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ success: false, error: 'Invalid email address.' });
+    }
+    const cleanOtp = String(otp || '').trim();
+    if (!cleanOtp || !/^\d{6}$/.test(cleanOtp)) {
+      return res.status(400).json({ success: false, error: 'Kripya pura 6-digit number OTP enter karein.' });
+    }
+
+    const normEmail = normalizeEmail(email);
+    const lockStatus = await getAccountLockStatus(normEmail);
+    if (lockStatus.isLocked) {
+      return res.status(429).json({
+        success: false,
+        locked: true,
+        remainingWaitSeconds: lockStatus.remainingWaitSeconds,
+        error: lockStatus.error
+      });
+    }
+
+    const acct = await resolveReturningAccountByEmailAndUsername(normEmail, enteredUsername);
+    if (!acct.ok) {
+      return res.status(acct.status).json({ success: false, error: acct.error });
+    }
+
+    const otpCheck = await verifyOtpCodeFromStore(normEmail, cleanOtp);
+    if (!otpCheck.ok) {
+      return res.status(otpCheck.status).json(otpCheck.body);
+    }
+
+    const otpProofToken = await issueLoginOtpProof(normEmail, acct.userRecord.uid);
+    return res.json({
+      success: true,
+      otpVerified: true,
+      email: normEmail,
+      otpProofToken,
+      message: 'Email OTP verify ho gaya! Ab apna Password daalkar Purana Account Login karein.'
+    });
+  } catch (error) {
+    console.error('❌ [Verify Login OTP Error]:', error);
+    return res.status(500).json({ success: false, error: 'Login OTP verify karte waqt error aaya.' });
+  }
+});
+
+/**
  * POST /api/auth/login
- * Enforces:
- * - 12-hour lockout on 5 failed attempts
- * - Firebase Auth REST API verification
- * - Resets lock on successful login
- * - Blocks unverified users and sends new OTP
- * - Supports REQUIRE_OTP_ON_EVERY_LOGIN
+ * Returning Account 4-Factor Login:
+ * Requires User Name + Email ID + Email OTP (or single-use otpProofToken) + Password.
+ * Restores old Firebase UID session, profile, and ALL old customer orders.
  */
 app.post('/api/auth/login', authLimiter, async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { username, name, email, password, otp, otpProofToken } = req.body || {};
+    const enteredUsername = String(username || name || '').trim();
 
-    if (!isValidEmail(email) || !password) {
-      return res.status(400).json({ success: false, error: 'Email aur password dono zaroori hain.' });
+    if (!enteredUsername || enteredUsername.length < 2) {
+      return res.status(400).json({ success: false, error: 'Kripya apna purana User Name enter karein.' });
     }
-
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ success: false, error: 'Kripya sahi Email ID enter karein.' });
+    }
+    if (!password || typeof password !== 'string') {
+      return res.status(400).json({ success: false, error: 'Password zaroori hai.' });
+    }
     if (!auth || !FIREBASE_WEB_API_KEY) {
       return res.status(503).json({ success: false, error: 'Authentication service ready nahi hai.' });
     }
 
     const normEmail = normalizeEmail(email);
-    const now = Date.now();
-    const attemptsRef = db ? db.collection('loginAttempts').doc(normEmail) : null;
 
     // 1. Check 12-hour account lockout
     const lockStatus = await getAccountLockStatus(normEmail);
@@ -1242,7 +1653,29 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       });
     }
 
-    // 2. Verify email/password via Firebase Auth REST API
+    // 2. Verify existing account & matching User Name
+    const acct = await resolveReturningAccountByEmailAndUsername(normEmail, enteredUsername);
+    if (!acct.ok) {
+      return res.status(acct.status).json({
+        success: false,
+        notFound: acct.notFound,
+        usernameMismatch: acct.usernameMismatch,
+        error: acct.error
+      });
+    }
+
+    // 3. Strictly verify Email OTP (either verified single-use otpProofToken OR raw 6-digit OTP)
+    const otpResult = await verifyReturningLoginOtpOrProof({
+      normEmail,
+      uid: acct.userRecord.uid,
+      otp,
+      otpProofToken
+    });
+    if (!otpResult.ok) {
+      return res.status(otpResult.status).json(otpResult.body);
+    }
+
+    // 4. Verify Password via Firebase Auth REST API
     const restEndpoint = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_WEB_API_KEY}`;
     let restResponse;
     try {
@@ -1261,122 +1694,102 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     }
 
     if (!restResponse.ok) {
-      // Failed login -> Track failed attempt across Firestore & memoryStore
-      let cur = Number((memoryStore.loginAttempts.get(normEmail) || {}).attempts) || 0;
-      if (attemptsRef) {
-        try {
-          const snapAgain = await attemptsRef.get();
-          if (snapAgain.exists) cur = Math.max(cur, Number(snapAgain.data().attempts) || 0);
-        } catch (e) {}
-      }
-      const newAttempts = cur + 1;
-      const remaining = Math.max(0, 5 - newAttempts);
-
-      if (newAttempts >= 5) {
-        const lockUntil = now + LOCKOUT_DURATION_MS;
-        const lockRecord = {
-          attempts: newAttempts,
-          lockUntil: lockUntil,
-          lastFailedAt: now,
-          email: normEmail,
-          lockReason: 'password_failed'
-        };
-        memoryStore.loginAttempts.set(normEmail, lockRecord);
-        if (attemptsRef) {
-          try { await attemptsRef.set(lockRecord); } catch (e) {}
-        }
-        return res.status(429).json({
-          success: false,
-          locked: true,
-          remainingWaitSeconds: LOCKOUT_DURATION_SECONDS,
-          error: '5 galat login attempts poore ho gaye. Account ko 12 ghante ke liye lock kar diya gaya hai. Ab yeh 12 ghante baad update hoga.'
-        });
-      } else {
-        const attemptRecord = {
-          attempts: newAttempts,
-          lastFailedAt: now,
-          email: normEmail
-        };
-        memoryStore.loginAttempts.set(normEmail, attemptRecord);
-        if (attemptsRef) {
-          try { await attemptsRef.set(attemptRecord, { merge: true }); } catch (e) {}
-        }
-
-        return res.status(401).json({
-          success: false,
-          remainingAttempts: remaining,
-          error: `Galat email ya password. Aapke paas ${remaining} attempt${remaining === 1 ? '' : 's'} baaki hain. 5 galat attempts par account 12 ghante ke liye lock ho jayega.`
-        });
-      }
+      const failResult = await recordFailedPasswordAttempt(normEmail);
+      const responseBody = failResult.body.locked
+        ? failResult.body
+        : { ...failResult.body, otpVerified: true, otpProofToken: otpResult.proofToken };
+      return res.status(failResult.status).json(responseBody);
     }
 
-    const restData = await restResponse.json();
-
-    // --- CREDENTIALS CORRECT ---
-    if (attemptsRef) {
-      try { await attemptsRef.delete(); } catch (e) {}
+    // 5. All 4 checks passed -> clear attempt counters & single-use OTP proof, return UID session + all old orders
+    if (db) {
+      try { await db.collection('loginAttempts').doc(normEmail).delete(); } catch (e) {}
     }
     memoryStore.loginAttempts.delete(normEmail);
+    await clearLoginOtpProof(normEmail);
 
-    const userRecord = await auth.getUser(restData.localId);
-
-    // If email is unverified: block login and send fresh OTP
-    if (!userRecord.emailVerified) {
-      const otpResult = await sendOtpInternal(normEmail, userRecord.uid);
-      if (!otpResult.allowed) {
-        return res.status(otpResult.smtpError ? 503 : 429).json({
-          success: false,
-          locked: otpResult.locked,
-          remainingWaitSeconds: otpResult.remainingWaitSeconds,
-          error: otpResult.error
-        });
-      }
-      return res.status(403).json({
-        success: false,
-        unverified: true,
-        requiresOtp: true,
-        email: normEmail,
-        uid: userRecord.uid,
-        expiresAt: otpResult.expiresAt,
-        error: 'Aapka email verified nahi hai. Humne aapke email par 6-digit OTP bheja hai.'
-      });
-    }
-
-    // If REQUIRE_OTP_ON_EVERY_LOGIN is true, ALWAYS send OTP
-    if (REQUIRE_OTP_ON_EVERY_LOGIN) {
-      const otpResult = await sendOtpInternal(normEmail, userRecord.uid);
-      if (!otpResult.allowed) {
-        return res.status(otpResult.smtpError ? 503 : 429).json({
-          success: false,
-          locked: otpResult.locked,
-          remainingWaitSeconds: otpResult.remainingWaitSeconds,
-          error: otpResult.error
-        });
-      }
-      return res.json({
-        success: true,
-        requiresOtp: true,
-        email: normEmail,
-        uid: userRecord.uid,
-        expiresAt: otpResult.expiresAt,
-        message: 'Login OTP aapki email par bhej diya gaya hai (Valid for 15 minutes).'
-      });
-    }
-
-    // Otherwise: email is verified and REQUIRE_OTP_ON_EVERY_LOGIN is false
-    const customToken = await auth.createCustomToken(userRecord.uid);
-    const fullUserProfile = await getNormalizedUserProfile(userRecord.uid, userRecord);
-
-    return res.json({
-      success: true,
-      customToken: customToken,
-      user: fullUserProfile,
-      message: 'Login successful!'
+    const payload = await finalizeUserLoginPayload(acct.userRecord.uid, acct.userRecord, {
+      message: 'Purana account safaltapoorvak login ho gaya!'
     });
-
+    return res.json(payload);
   } catch (error) {
     console.error('❌ [Login Error]:', error);
     return res.status(500).json({ success: false, error: 'Login process mein takleef aayi. Kripya dobara try karein.' });
+  }
+});
+
+/**
+ * POST /api/auth/reset-password
+ * Allows returning customer who verified User Name + Email ID + Email OTP to set a new password and auto-login.
+ */
+app.post('/api/auth/reset-password', authLimiter, async (req, res) => {
+  try {
+    const { username, name, email, otp, otpProofToken, newPassword } = req.body || {};
+    const enteredUsername = String(username || name || '').trim();
+
+    if (!enteredUsername || enteredUsername.length < 2) {
+      return res.status(400).json({ success: false, error: 'Kripya apna purana User Name enter karein.' });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ success: false, error: 'Kripya sahi Email ID enter karein.' });
+    }
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ success: false, error: 'Naya password kam se kam 6 characters ka hona chahiye.' });
+    }
+    if (!auth) {
+      return res.status(503).json({ success: false, error: 'Authentication service ready nahi hai.' });
+    }
+
+    const normEmail = normalizeEmail(email);
+    const lockStatus = await getAccountLockStatus(normEmail);
+    if (lockStatus.isLocked) {
+      return res.status(429).json({
+        success: false,
+        locked: true,
+        remainingWaitSeconds: lockStatus.remainingWaitSeconds,
+        error: lockStatus.error
+      });
+    }
+
+    const acct = await resolveReturningAccountByEmailAndUsername(normEmail, enteredUsername);
+    if (!acct.ok) {
+      return res.status(acct.status).json({
+        success: false,
+        notFound: acct.notFound,
+        usernameMismatch: acct.usernameMismatch,
+        error: acct.error
+      });
+    }
+
+    const otpResult = await verifyReturningLoginOtpOrProof({
+      normEmail,
+      uid: acct.userRecord.uid,
+      otp,
+      otpProofToken
+    });
+    if (!otpResult.ok) {
+      return res.status(otpResult.status).json(otpResult.body);
+    }
+
+    const updatedUser = await auth.updateUser(acct.userRecord.uid, {
+      password: String(newPassword),
+      emailVerified: true
+    });
+
+    if (db) {
+      try { await db.collection('loginAttempts').doc(normEmail).delete(); } catch (e) {}
+    }
+    memoryStore.loginAttempts.delete(normEmail);
+    await clearLoginOtpProof(normEmail);
+
+    const payload = await finalizeUserLoginPayload(updatedUser.uid, updatedUser, {
+      passwordReset: true,
+      message: 'Naya password set ho gaya aur aapka purana account login ho gaya!'
+    });
+    return res.json(payload);
+  } catch (error) {
+    console.error('❌ [Reset Password Error]:', error);
+    return res.status(500).json({ success: false, error: 'Password reset karne mein takleef aayi. Kripya dobara try karein.' });
   }
 });
 
@@ -1843,26 +2256,7 @@ app.get('/api/user/orders', async (req, res) => {
     }
 
     // Strictly isolate orders by authenticated UID only (never leak across accounts via recipient email)
-    const orderMap = new Map();
-    const uidSnap1 = await db.collection('orders').where('userId', '==', decoded.uid).get().catch(() => null);
-    if (uidSnap1) uidSnap1.forEach(d => {
-      const data = d.data() || {};
-      const owner = data.userId || data.customerUid || '';
-      if (owner === decoded.uid) orderMap.set(d.id, { ...data, orderId: data.orderId || d.id });
-    });
-    const uidSnap2 = await db.collection('orders').where('customerUid', '==', decoded.uid).get().catch(() => null);
-    if (uidSnap2) uidSnap2.forEach(d => {
-      const data = d.data() || {};
-      const owner = data.userId || data.customerUid || '';
-      if (owner === decoded.uid) orderMap.set(d.id, { ...data, orderId: data.orderId || d.id });
-    });
-
-    const orders = Array.from(orderMap.values()).map(o => ({
-      ...o,
-      createdAt: o.createdAt && typeof o.createdAt.toDate === 'function' ? o.createdAt.toDate().toISOString() : (o.createdAt || null),
-      updatedAt: o.updatedAt && typeof o.updatedAt.toDate === 'function' ? o.updatedAt.toDate().toISOString() : (o.updatedAt || null)
-    }));
-    orders.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    const orders = await fetchOrdersForUid(decoded.uid);
 
     return res.json({ success: true, count: orders.length, orders });
   } catch (error) {

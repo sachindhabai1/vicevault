@@ -65,12 +65,17 @@
   // State
   let activeVerificationEmail = '';
   let activeVerificationUid = '';
-  let otpExpiryTime = 0;
-  let otpCountdownInterval = null;
-  let resendCooldownSeconds = 0;
-  let resendCooldownInterval = null;
+  let otpExpiryTimers = { register: null, login: null, modal: null };
+  let otpExpiryTimes = { register: 0, login: 0, modal: 0 };
+  let resendCooldownTimers = { register: null, login: null, modal: null };
+  let resendCooldownSecondsMap = { register: 0, login: 0, modal: 0 };
   let loginLockoutInterval = null;
   let otpLockoutInterval = null;
+
+  // Returning Account 4-Field Login OTP State
+  let activeLoginEmail = '';
+  let loginOtpVerified = false;
+  let loginOtpProofToken = '';
 
   // Validation helpers
   function isValidEmail(email) {
@@ -191,6 +196,24 @@
 
     setupOtpInputHandlers('.modal-otp-box');
     setupOtpInputHandlers('.reg-inline-otp-box');
+    setupOtpInputHandlers('.login-inline-otp-box');
+  }
+
+  function triggerOtpAutoVerify(boxSelector) {
+    if (boxSelector === '.reg-inline-otp-box') {
+      const boxes = document.querySelectorAll('#regInlineOtpBoxes .reg-inline-otp-box');
+      let code = '';
+      boxes.forEach(b => { code += (b.value || '').trim(); });
+      if (code.length === 6) verifyOtpFromRegisterForm();
+      return;
+    }
+    if (boxSelector === '.login-inline-otp-box') {
+      const code = getLoginInlineOtpCode();
+      if (code.length === 6) verifyOtpFromLoginForm();
+      return;
+    }
+    const fullCode = getEnteredOtp();
+    if (fullCode.length === 6) verifyEnteredOtp();
   }
 
   // ==========================================
@@ -214,20 +237,7 @@
           boxes[idx + 1].select();
         }
 
-        // Auto-verify when all 6 digits are filled
-        if (boxSelector === '.reg-inline-otp-box') {
-          const inlineBoxes = document.querySelectorAll('#regInlineOtpBoxes .reg-inline-otp-box');
-          let code = '';
-          inlineBoxes.forEach(b => { code += (b.value || '').trim(); });
-          if (code.length === 6) {
-            verifyOtpFromRegisterForm();
-          }
-        } else {
-          const fullCode = getEnteredOtp();
-          if (fullCode.length === 6) {
-            verifyEnteredOtp();
-          }
-        }
+        triggerOtpAutoVerify(boxSelector);
       });
 
       // 2. Keydown: Backspace & Arrow keys
@@ -265,11 +275,7 @@
         boxes[nextFocus].select();
 
         if (digits.length === 6) {
-          if (boxSelector === '.reg-inline-otp-box') {
-            verifyOtpFromRegisterForm();
-          } else {
-            verifyEnteredOtp();
-          }
+          triggerOtpAutoVerify(boxSelector);
         }
       });
 
@@ -316,40 +322,76 @@
     }, 120);
   }
 
+  function getLoginInlineOtpCode() {
+    const boxes = document.querySelectorAll('#loginInlineOtpBoxes .login-inline-otp-box');
+    let code = '';
+    boxes.forEach(b => { code += (b.value || '').trim(); });
+    return code;
+  }
+
+  function clearLoginInlineOtpBoxes() {
+    const boxes = document.querySelectorAll('#loginInlineOtpBoxes .login-inline-otp-box');
+    boxes.forEach(b => { b.value = ''; });
+    setTimeout(() => {
+      const first = document.querySelector('#loginInlineOtpBoxes .login-inline-otp-box[data-login-inline-index="0"]');
+      if (first) {
+        first.focus();
+        first.select();
+      }
+    }, 120);
+  }
+
+  const OTP_TIMER_TARGETS = {
+    register: {
+      timerIds: ['regInlineCountdownTimer'],
+      errIds: ['regInlineOtpError'],
+      verifyBtnIds: ['btnVerifyRegInlineOtp'],
+      resendBtnIds: ['btnResendRegInlineOtp'],
+      resendStatusIds: ['regInlineResendStatus'],
+      resendSecondsIds: ['regInlineResendSeconds']
+    },
+    login: {
+      timerIds: ['loginInlineCountdownTimer'],
+      errIds: ['loginInlineOtpError'],
+      verifyBtnIds: ['btnVerifyLoginInlineOtp'],
+      resendBtnIds: ['btnResendLoginInlineOtp'],
+      resendStatusIds: ['loginInlineResendStatus'],
+      resendSecondsIds: ['loginInlineResendSeconds']
+    },
+    modal: {
+      timerIds: ['fbOtpCountdownTimer', 'authModalCountdownTimer'],
+      errIds: ['fbOtpError', 'authModalOtpError'],
+      verifyBtnIds: ['btnFbVerifyOtp', 'btnAuthModalVerifyOtp'],
+      resendBtnIds: ['btnFbResendOtp', 'btnAuthModalResendOtp'],
+      resendStatusIds: ['fbOtpResendStatus', 'authModalOtpResendStatus'],
+      resendSecondsIds: ['fbOtpResendSeconds', 'authModalOtpResendSeconds']
+    }
+  };
+
+  function getScopedEls(scope, key) {
+    const cfg = OTP_TIMER_TARGETS[scope] || OTP_TIMER_TARGETS.modal;
+    return (cfg[key] || []).map(id => document.getElementById(id)).filter(Boolean);
+  }
+
   // ==========================================
   // COUNTDOWN TIMERS
   // ==========================================
-  function startOtpExpiryCountdown(expiresAt) {
-    if (otpCountdownInterval) clearInterval(otpCountdownInterval);
-    otpExpiryTime = expiresAt || (Date.now() + 15 * 60 * 1000);
+  function startOtpExpiryCountdown(expiresAt, scope = 'modal') {
+    const targetScope = OTP_TIMER_TARGETS[scope] ? scope : 'modal';
+    if (otpExpiryTimers[targetScope]) clearInterval(otpExpiryTimers[targetScope]);
+    otpExpiryTimes[targetScope] = expiresAt || (Date.now() + 15 * 60 * 1000);
 
-    const timerEls = [
-      document.getElementById('fbOtpCountdownTimer'),
-      document.getElementById('authModalCountdownTimer'),
-      document.getElementById('regInlineCountdownTimer')
-    ].filter(Boolean);
-
-    const errEls = [
-      document.getElementById('fbOtpError'),
-      document.getElementById('authModalOtpError'),
-      document.getElementById('regInlineOtpError')
-    ].filter(Boolean);
-
-    const verifyBtns = [
-      document.getElementById('btnFbVerifyOtp'),
-      document.getElementById('btnAuthModalVerifyOtp'),
-      document.getElementById('btnVerifyRegInlineOtp')
-    ].filter(Boolean);
+    const timerEls = getScopedEls(targetScope, 'timerIds');
+    const errEls = getScopedEls(targetScope, 'errIds');
+    const verifyBtns = getScopedEls(targetScope, 'verifyBtnIds');
 
     function tick() {
-      const now = Date.now();
-      const remainingMs = otpExpiryTime - now;
-
+      const remainingMs = otpExpiryTimes[targetScope] - Date.now();
       if (remainingMs <= 0) {
-        clearInterval(otpCountdownInterval);
+        clearInterval(otpExpiryTimers[targetScope]);
         timerEls.forEach(el => {
           el.textContent = 'EXPIRED';
-          el.className = 'font-mono font-bold text-rose-400 text-sm';
+          el.className = 'font-mono font-bold text-rose-400 text-xs sm:text-sm';
         });
         errEls.forEach(el => {
           el.textContent = '⏳ OTP expire ho chuka hai (15 minutes limit pass ho gayi). Kripya "Resend OTP" par tap karein.';
@@ -362,53 +404,40 @@
         const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
         timerEls.forEach(el => {
           el.textContent = formatted;
-          el.className = mins < 2 ? 'font-mono font-bold text-rose-400 text-sm animate-pulse' : 'font-mono font-extrabold text-amber-300 text-sm';
+          el.className = mins < 2 ? 'font-mono font-bold text-rose-400 text-xs sm:text-sm animate-pulse' : 'font-mono font-extrabold text-amber-300 text-xs sm:text-sm';
         });
         verifyBtns.forEach(b => { b.disabled = false; });
       }
     }
 
     tick();
-    otpCountdownInterval = setInterval(tick, 1000);
+    otpExpiryTimers[targetScope] = setInterval(tick, 1000);
   }
 
-  function startResendCooldown(seconds = 60) {
-    if (resendCooldownInterval) clearInterval(resendCooldownInterval);
-    resendCooldownSeconds = seconds;
+  function startResendCooldown(seconds = 60, scope = 'modal') {
+    const targetScope = OTP_TIMER_TARGETS[scope] ? scope : 'modal';
+    if (resendCooldownTimers[targetScope]) clearInterval(resendCooldownTimers[targetScope]);
+    resendCooldownSecondsMap[targetScope] = seconds;
 
-    const resendBtns = [
-      document.getElementById('btnFbResendOtp'),
-      document.getElementById('btnAuthModalResendOtp'),
-      document.getElementById('btnResendRegInlineOtp')
-    ].filter(Boolean);
-
-    const statusEls = [
-      document.getElementById('fbOtpResendStatus'),
-      document.getElementById('authModalOtpResendStatus'),
-      document.getElementById('regInlineResendStatus')
-    ].filter(Boolean);
-
-    const secondsEls = [
-      document.getElementById('fbOtpResendSeconds'),
-      document.getElementById('authModalOtpResendSeconds'),
-      document.getElementById('regInlineResendSeconds')
-    ].filter(Boolean);
+    const resendBtns = getScopedEls(targetScope, 'resendBtnIds');
+    const statusEls = getScopedEls(targetScope, 'resendStatusIds');
+    const secondsEls = getScopedEls(targetScope, 'resendSecondsIds');
 
     function tick() {
-      if (resendCooldownSeconds > 0) {
+      if (resendCooldownSecondsMap[targetScope] > 0) {
         resendBtns.forEach(b => { b.disabled = true; });
         statusEls.forEach(el => el.classList.remove('hidden'));
-        secondsEls.forEach(el => { el.textContent = `${resendCooldownSeconds}s`; });
-        resendCooldownSeconds--;
+        secondsEls.forEach(el => { el.textContent = `${resendCooldownSecondsMap[targetScope]}s`; });
+        resendCooldownSecondsMap[targetScope]--;
       } else {
-        clearInterval(resendCooldownInterval);
+        clearInterval(resendCooldownTimers[targetScope]);
         resendBtns.forEach(b => { b.disabled = false; });
         statusEls.forEach(el => el.classList.add('hidden'));
       }
     }
 
     tick();
-    resendCooldownInterval = setInterval(tick, 1000);
+    resendCooldownTimers[targetScope] = setInterval(tick, 1000);
   }
 
   function start12HourLockoutTimer(totalSeconds) {
@@ -421,6 +450,7 @@
       document.getElementById('fbOtpError'),
       document.getElementById('authModalOtpError'),
       document.getElementById('loginError'),
+      document.getElementById('loginInlineOtpError'),
       document.getElementById('regInlineOtpError')
     ].filter(Boolean);
 
@@ -429,11 +459,13 @@
       document.getElementById('btnAuthModalVerifyOtp'),
       document.getElementById('btnVerifyRegInlineOtp'),
       document.getElementById('btnSendRegOtp'),
+      document.getElementById('btnVerifyLoginInlineOtp'),
+      document.getElementById('btnSendLoginOtp'),
       document.querySelector('#loginForm button[type="submit"]'),
       document.querySelector('#registerForm button[type="submit"]')
     ].filter(Boolean);
 
-    const inlineBoxes = document.querySelectorAll('#regInlineOtpBoxes .reg-inline-otp-box');
+    const inlineBoxes = document.querySelectorAll('#regInlineOtpBoxes .reg-inline-otp-box, #loginInlineOtpBoxes .login-inline-otp-box');
 
     function tick() {
       if (secondsLeft > 0) {
@@ -546,8 +578,8 @@
     }
 
     // Start 15-min countdown & 60-sec cooldown
-    startOtpExpiryCountdown(expiry);
-    startResendCooldown(60);
+    startOtpExpiryCountdown(expiry, 'register');
+    startResendCooldown(60, 'register');
 
     // Focus first inline box
     setTimeout(() => {
@@ -688,6 +720,77 @@
   }
 
   // ==========================================
+  // UNIFIED SESSION RESTORATION (WITH PER-ACCOUNT ORDERS SYNC)
+  // ==========================================
+  async function applyAuthenticatedSession(userProfile, { customToken = null, orders = null, welcomeToast = '' } = {}) {
+    if (!userProfile) {
+      throw new Error('User session details nahi mili.');
+    }
+
+    // 1. Wipe any prior user's cached orders, address, and VVIP state first
+    try {
+      localStorage.removeItem('gta_orders_vault');
+      localStorage.removeItem('gta_last_order_id');
+      localStorage.removeItem('vicevault_user_address');
+      localStorage.removeItem('vicevault_vvip_active');
+      localStorage.removeItem('vicevault_registered_users');
+      if (typeof window.resetCheckoutAddressForm === 'function') window.resetCheckoutAddressForm();
+    } catch (e) {}
+
+    // 2. Client Firebase SDK Sign-in via Server Custom Token
+    if (window.firebaseAuth) {
+      const existingUid = window.firebaseAuth.currentUser ? window.firebaseAuth.currentUser.uid : '';
+      if (existingUid && existingUid !== (userProfile.uid || userProfile.id) && typeof window.firebaseAuth.signOut === 'function') {
+        try { await window.firebaseAuth.signOut(); } catch (e) {}
+      }
+      if (customToken && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
+        try {
+          if (typeof window.firebaseAuth.setPersistence === 'function' && window.firebase?.auth?.Auth?.Persistence) {
+            await window.firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+          }
+          await window.firebaseAuth.signInWithCustomToken(customToken);
+        } catch (stErr) {
+          console.warn('signInWithCustomToken notice:', stErr);
+        }
+      }
+    }
+
+    // 3. Persist strictly scoped account profile & preloaded historical orders
+    localStorage.setItem('vicevault_current_user', JSON.stringify(userProfile));
+    localStorage.setItem('vicevault_vvip_active', userProfile.isVvip ? 'true' : 'false');
+    if (Array.isArray(orders)) {
+      localStorage.setItem('gta_orders_vault', JSON.stringify(orders));
+    }
+
+    // 4. Refresh orders live from /api/user/orders once ID token is active
+    if (typeof window.syncUserOrdersFromServer === 'function') {
+      try { await window.syncUserOrdersFromServer(); } catch (e) {}
+    }
+
+    // 5. Update Storefront UI cleanly
+    if (typeof closeAuthModal === 'function') closeAuthModal(true);
+    if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
+    if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
+    if (typeof window.renderProductPage === 'function') window.renderProductPage();
+    if (typeof window.prefillCheckoutUserDetails === 'function') window.prefillCheckoutUserDetails(userProfile, true);
+    if (typeof window.updateUserOrdersBadge === 'function') window.updateUserOrdersBadge();
+    if (typeof window.renderProfileOrders === 'function') window.renderProfileOrders();
+
+    const restoredOrdersCount = (typeof window.getUserOrdersList === 'function')
+      ? window.getUserOrdersList().length
+      : (Array.isArray(orders) ? orders.length : 0);
+
+    if (typeof showToast === 'function' && welcomeToast) {
+      const fullToast = restoredOrdersCount > 0 && !welcomeToast.includes('order')
+        ? `${welcomeToast} (${restoredOrdersCount} puran${restoredOrdersCount === 1 ? 'a order' : 'e orders'} load ho gay${restoredOrdersCount === 1 ? 'a' : 'e'})`
+        : welcomeToast;
+      showToast(fullToast);
+    }
+
+    return { user: userProfile, ordersCount: restoredOrdersCount };
+  }
+
+  // ==========================================
   // SIGNUP FLOW (Unified VPS Backend & Cloud Firestore)
   // ==========================================
   async function handleSignUp({ name, email, phone, password }) {
@@ -707,8 +810,6 @@
     const cleanPhone = cleanIndianPhone(phone);
     const formattedPhone = cleanPhone ? `+91${cleanPhone}` : (phone || '');
 
-    let userProfile = null;
-    let customToken = window._verifiedCustomToken || null;
     let serverRes = null;
 
     // 1. Strictly register through Backend Server /api/auth/signup
@@ -740,8 +841,8 @@
       return { success: false, requiresOtp: true, email: normEmail, uid: serverRes.uid };
     }
 
-    customToken = serverRes.customToken || customToken;
-    userProfile = serverRes.user || {
+    const customToken = serverRes.customToken || window._verifiedCustomToken || null;
+    const userProfile = serverRes.user || {
       id: serverRes.uid,
       uid: serverRes.uid,
       name: name.trim(),
@@ -758,153 +859,393 @@
       joinedDate: new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' })
     };
 
-    // 2. Client Firebase SDK Sign-in via Server Custom Token
-    if (customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
-      try {
-        if (typeof window.firebaseAuth.setPersistence === 'function' && window.firebase?.auth?.Auth?.Persistence) {
-          await window.firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
-        }
-        await window.firebaseAuth.signInWithCustomToken(customToken);
-      } catch (stErr) {
-        console.warn('signInWithCustomToken notice:', stErr);
+    const sessionResult = await applyAuthenticatedSession(userProfile, {
+      customToken,
+      orders: [],
+      welcomeToast: '🎉 Welcome to VICEVAULT! VIP Account create ho gaya.'
+    });
+
+    // STEP 2: OPEN DELIVERY ADDRESS ONBOARDING MODAL
+    setTimeout(() => {
+      if (typeof window.openUserAddressModal === 'function') {
+        window.openUserAddressModal(sessionResult.user);
       }
-    }
+    }, 350);
 
-    // 3. Save current user's own session ONLY (wipe any prior user's cached orders/address first)
-    if (userProfile) {
-      try {
-        localStorage.removeItem('gta_orders_vault');
-        localStorage.removeItem('gta_last_order_id');
-        localStorage.removeItem('vicevault_user_address');
-        localStorage.removeItem('vicevault_vvip_active');
-        localStorage.removeItem('vicevault_registered_users');
-        if (typeof window.resetCheckoutAddressForm === 'function') window.resetCheckoutAddressForm();
-      } catch (e) {}
-      localStorage.setItem('vicevault_current_user', JSON.stringify(userProfile));
-      localStorage.setItem('vicevault_vvip_active', userProfile.isVvip ? 'true' : 'false');
-
-      if (typeof closeAuthModal === 'function') closeAuthModal(true);
-      if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
-      if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
-      if (typeof window.renderProductPage === 'function') window.renderProductPage();
-      if (typeof window.updateUserOrdersBadge === 'function') window.updateUserOrdersBadge();
-      if (typeof window.syncUserOrdersFromServer === 'function') window.syncUserOrdersFromServer();
-      if (typeof showToast === 'function') {
-        showToast('🎉 Welcome to VICEVAULT! VIP Account create ho gaya.');
-      }
-
-      // STEP 2: OPEN DELIVERY ADDRESS ONBOARDING MODAL
-      setTimeout(() => {
-        if (typeof window.openUserAddressModal === 'function') {
-          window.openUserAddressModal(userProfile);
-        }
-      }, 350);
-
-      return { success: true, verified: true, user: userProfile };
-    }
-
-    throw new Error('Signup process fail ho gaya. Kripya dobara try karein.');
+    return { success: true, verified: true, user: sessionResult.user };
   }
 
   // ==========================================
-  // LOGIN FLOW (Strictly Enforced Server Auth + Lockout)
+  // RETURNING ACCOUNT INLINE OTP HELPERS (USER NAME + EMAIL + OTP + PASSWORD)
   // ==========================================
-  async function handleLogin({ identifier, password }) {
-    ensureModals();
+  function markLoginOtpVerifiedState(email, proofToken) {
+    activeLoginEmail = email;
+    loginOtpVerified = true;
+    loginOtpProofToken = proofToken || '';
+    if (otpExpiryTimers.login) clearInterval(otpExpiryTimers.login);
+    if (resendCooldownTimers.login) clearInterval(resendCooldownTimers.login);
 
-    if (!identifier || !password) {
-      throw new Error('Email aur password dono zaroori hain.');
+    const userInput = document.getElementById('loginUsername');
+    const emailInput = document.getElementById('loginEmail');
+    const sendBtn = document.getElementById('btnSendLoginOtp');
+    const statusBadge = document.getElementById('loginEmailStatusBadge');
+    const resetBtn = document.getElementById('loginChangeCredsBtn');
+    const helperText = document.getElementById('loginEmailHelperText');
+    const otpEntryWrap = document.getElementById('loginOtpEntryFieldsWrap');
+    const verifiedBanner = document.getElementById('loginInlineOtpVerifiedBanner');
+    const errEl = document.getElementById('loginInlineOtpError');
+
+    if (errEl) errEl.classList.add('hidden');
+    if (userInput) {
+      userInput.readOnly = true;
+      userInput.classList.add('border-emerald-500/40', 'text-emerald-200');
+    }
+    if (emailInput) {
+      emailInput.readOnly = true;
+      emailInput.classList.add('border-emerald-500/50', 'text-emerald-300');
+    }
+    if (statusBadge) statusBadge.classList.remove('hidden');
+    if (resetBtn) resetBtn.classList.remove('hidden');
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.innerHTML = '<span>✓ Verified</span>';
+      sendBtn.className = 'absolute right-1.5 top-1.5 px-2.5 py-1.5 bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-[10px] font-bold rounded-lg flex items-center gap-1 cursor-default';
+    }
+    if (helperText) {
+      helperText.innerHTML = `<span class="text-emerald-400 font-semibold">✓ Purana Email & OTP verify ho gaya! Ab Password enter karke Login karein.</span>`;
+    }
+    if (otpEntryWrap) otpEntryWrap.classList.add('hidden');
+    if (verifiedBanner) verifiedBanner.classList.remove('hidden');
+    if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+  }
+
+  function resetLoginOtpVerification(clearValues = true) {
+    activeLoginEmail = '';
+    loginOtpVerified = false;
+    loginOtpProofToken = '';
+    if (otpExpiryTimers.login) clearInterval(otpExpiryTimers.login);
+    if (resendCooldownTimers.login) clearInterval(resendCooldownTimers.login);
+
+    const userInput = document.getElementById('loginUsername');
+    const emailInput = document.getElementById('loginEmail');
+    const passInput = document.getElementById('loginPassword');
+    const newPassInput = document.getElementById('loginNewPassword');
+    const confirmNewPassInput = document.getElementById('loginConfirmNewPassword');
+    const sendBtn = document.getElementById('btnSendLoginOtp');
+    const statusBadge = document.getElementById('loginEmailStatusBadge');
+    const resetBtn = document.getElementById('loginChangeCredsBtn');
+    const helperText = document.getElementById('loginEmailHelperText');
+    const otpEntryWrap = document.getElementById('loginOtpEntryFieldsWrap');
+    const verifiedBanner = document.getElementById('loginInlineOtpVerifiedBanner');
+    const targetEmailEl = document.getElementById('loginInlineTargetEmail');
+    const countdownEl = document.getElementById('loginInlineCountdownTimer');
+    const errEl = document.getElementById('loginInlineOtpError');
+    const resendStatus = document.getElementById('loginInlineResendStatus');
+    const resendBtn = document.getElementById('btnResendLoginInlineOtp');
+    const verifyBtn = document.getElementById('btnVerifyLoginInlineOtp');
+    const verifyBtnText = document.getElementById('btnVerifyLoginInlineOtpText');
+
+    [userInput, emailInput].forEach(inp => {
+      if (!inp) return;
+      inp.readOnly = false;
+      inp.classList.remove('border-emerald-500/40', 'border-emerald-500/50', 'text-emerald-200', 'text-emerald-300');
+      if (clearValues) inp.value = '';
+    });
+    if (clearValues) {
+      if (passInput) passInput.value = '';
+      if (newPassInput) newPassInput.value = '';
+      if (confirmNewPassInput) confirmNewPassInput.value = '';
+    }
+    document.querySelectorAll('#loginInlineOtpBoxes .login-inline-otp-box').forEach(b => {
+      b.value = '';
+      b.disabled = false;
+    });
+
+    if (statusBadge) statusBadge.classList.add('hidden');
+    if (resetBtn) resetBtn.classList.add('hidden');
+    if (otpEntryWrap) otpEntryWrap.classList.remove('hidden');
+    if (verifiedBanner) verifiedBanner.classList.add('hidden');
+    if (errEl) errEl.classList.add('hidden');
+    if (targetEmailEl) targetEmailEl.textContent = 'Pehle "Send OTP" par tap karein';
+    if (countdownEl) {
+      countdownEl.textContent = 'Ready';
+      countdownEl.className = 'font-mono font-extrabold text-amber-300 text-xs sm:text-sm';
+    }
+    if (resendStatus) resendStatus.classList.add('hidden');
+    if (resendBtn) resendBtn.disabled = false;
+    if (verifyBtn) verifyBtn.disabled = false;
+    if (verifyBtnText) verifyBtnText.textContent = 'Verify Email OTP';
+    if (sendBtn) {
+      sendBtn.disabled = false;
+      sendBtn.className = 'absolute right-1.5 top-1.5 px-2.5 py-1.5 bg-gradient-to-r from-[#F0D9B5] to-[#D8BE96] hover:brightness-110 text-[#1A1A1F] text-[10px] font-extrabold rounded-lg transition-all shadow flex items-center gap-1 cursor-pointer active:scale-95';
+      sendBtn.innerHTML = '<span id="btnSendLoginOtpText">Send OTP</span><i data-lucide="send" class="w-2.5 h-2.5"></i>';
+    }
+    if (helperText) {
+      helperText.textContent = 'Purane email par aane wale OTP ke liye "Send OTP" par tap karein';
+    }
+    if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+  }
+
+  async function sendOtpFromLoginForm() {
+    const userInput = document.getElementById('loginUsername');
+    const emailInput = document.getElementById('loginEmail');
+    const sendBtn = document.getElementById('btnSendLoginOtp');
+    const sendBtnText = document.getElementById('btnSendLoginOtpText');
+    const targetEmailEl = document.getElementById('loginInlineTargetEmail');
+    const errEl = document.getElementById('loginInlineOtpError');
+
+    const username = userInput ? userInput.value.trim() : '';
+    const email = emailInput ? emailInput.value.trim().toLowerCase() : '';
+
+    if (!username || username.length < 2) {
+      if (typeof showToast === 'function') {
+        showToast('❌ Pehle apna purana User Name dalein (minimum 2 characters).');
+      }
+      if (userInput) userInput.focus();
+      return;
     }
 
-    const normEmail = identifier.trim().toLowerCase();
+    if (!email || !isValidEmail(email)) {
+      if (typeof showToast === 'function') {
+        showToast('❌ Kripya apni purani valid Email ID dalein (e.g. name@gmail.com).');
+      }
+      if (emailInput) emailInput.focus();
+      return;
+    }
 
-    let serverRes = null;
-    let customToken = null;
-    let userProfile = null;
+    if (sendBtn) sendBtn.disabled = true;
+    if (sendBtnText) sendBtnText.textContent = 'Sending...';
+    if (errEl) errEl.classList.add('hidden');
+
+    activeLoginEmail = email;
+    loginOtpVerified = false;
+    loginOtpProofToken = '';
 
     try {
+      const data = await callAuthApi('/api/auth/send-login-otp', { username, email });
+      const expiry = (data && data.expiresAt) ? Number(data.expiresAt) : (Date.now() + 15 * 60 * 1000);
+
+      if (targetEmailEl) {
+        targetEmailEl.textContent = `OTP bheja gaya: ${email}`;
+      }
+      startOtpExpiryCountdown(expiry, 'login');
+      startResendCooldown(Number(data?.waitSeconds) || 60, 'login');
+      clearLoginInlineOtpBoxes();
+
+      if (sendBtn) sendBtn.disabled = false;
+      if (sendBtnText) sendBtnText.textContent = 'Resend OTP';
+      if (typeof showToast === 'function') {
+        showToast(`✉️ Purana account verify OTP (${email}) par bhej diya gaya hai!`);
+      }
+      if (window.lucide && typeof window.lucide.createIcons === 'function') lucide.createIcons();
+    } catch (apiErr) {
+      if (apiErr.data && apiErr.data.locked) {
+        const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
+        start12HourLockoutTimer(remaining);
+      } else if (errEl) {
+        errEl.textContent = apiErr.message || 'Login OTP bhejne mein error aaya.';
+        errEl.classList.remove('hidden');
+      }
+      if (typeof showToast === 'function') {
+        showToast('❌ ' + (apiErr.message || 'Login OTP nahi bheja ja saka.'));
+      }
+      if (sendBtn) sendBtn.disabled = false;
+      if (sendBtnText) sendBtnText.textContent = 'Send OTP';
+    }
+  }
+
+  async function verifyOtpFromLoginForm() {
+    const userInput = document.getElementById('loginUsername');
+    const emailInput = document.getElementById('loginEmail');
+    const errEl = document.getElementById('loginInlineOtpError');
+    const verifyBtn = document.getElementById('btnVerifyLoginInlineOtp');
+    const verifyBtnText = document.getElementById('btnVerifyLoginInlineOtpText');
+
+    const username = userInput ? userInput.value.trim() : '';
+    const email = (emailInput ? emailInput.value.trim().toLowerCase() : '') || activeLoginEmail;
+    const otp = getLoginInlineOtpCode();
+
+    if (!username || username.length < 2) {
+      if (errEl) {
+        errEl.textContent = '❌ Pehle apna User Name dalein.';
+        errEl.classList.remove('hidden');
+      }
+      if (userInput) userInput.focus();
+      return;
+    }
+    if (!email || !isValidEmail(email)) {
+      if (errEl) {
+        errEl.textContent = '❌ Kripya valid Email ID dalein.';
+        errEl.classList.remove('hidden');
+      }
+      if (emailInput) emailInput.focus();
+      return;
+    }
+    if (!otp || otp.length !== 6 || !/^\d{6}$/.test(otp)) {
+      if (errEl) {
+        errEl.textContent = '❌ Kripya email par aaya pura 6-digit OTP dalein.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (verifyBtn) verifyBtn.disabled = true;
+    if (verifyBtnText) verifyBtnText.textContent = 'Verifying...';
+    if (errEl) errEl.classList.add('hidden');
+
+    try {
+      const data = await callAuthApi('/api/auth/verify-login-otp', { username, email, otp });
+      if (data && data.success && data.otpProofToken) {
+        markLoginOtpVerifiedState(email, data.otpProofToken);
+        if (typeof showToast === 'function') {
+          showToast('🎉 Email OTP verify ho gaya! Ab password daalkar Purana Account login karein.');
+        }
+        const forgotBox = document.getElementById('loginForgotResetBox');
+        const nextFocusEl = (forgotBox && !forgotBox.classList.contains('hidden'))
+          ? document.getElementById('loginNewPassword')
+          : document.getElementById('loginPassword');
+        if (nextFocusEl) nextFocusEl.focus();
+        return;
+      }
+      throw new Error((data && data.error) || 'OTP verify nahi ho saka.');
+    } catch (apiErr) {
+      if (apiErr.data && apiErr.data.locked) {
+        const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
+        start12HourLockoutTimer(remaining);
+      } else if (errEl) {
+        errEl.textContent = apiErr.message || 'Galat OTP! Kripya dobara check karein.';
+        errEl.classList.remove('hidden');
+      }
+      clearLoginInlineOtpBoxes();
+      if (verifyBtn) verifyBtn.disabled = false;
+      if (verifyBtnText) verifyBtnText.textContent = 'Verify Email OTP';
+    }
+  }
+
+  function resendOtpFromLoginForm() {
+    sendOtpFromLoginForm();
+  }
+
+  // ==========================================
+  // RETURNING ACCOUNT 4-FIELD LOGIN FLOW
+  // (User Name + Email ID + Email OTP + Password)
+  // ==========================================
+  async function handleLogin({ username, identifier, email, password, otp, otpProofToken }) {
+    ensureModals();
+
+    const cleanUsername = String(username || '').trim();
+    const normEmail = String(email || identifier || '').trim().toLowerCase();
+    const enteredOtp = String(otp || getLoginInlineOtpCode() || '').trim();
+    const activeProof = otpProofToken || (loginOtpVerified && activeLoginEmail === normEmail ? loginOtpProofToken : '');
+
+    if (!cleanUsername || cleanUsername.length < 2) {
+      throw new Error('Kripya apna purana User Name enter karein.');
+    }
+    if (!isValidEmail(normEmail)) {
+      throw new Error('Kripya apni purani valid Email ID enter karein.');
+    }
+    if (!activeProof && (!enteredOtp || !/^\d{6}$/.test(enteredOtp))) {
+      throw new Error('Kripya pehle "Send OTP" dabayein aur email par aaya 6-digit OTP enter karein.');
+    }
+    if (!password) {
+      throw new Error('Kripya apna password enter karein.');
+    }
+
+    let serverRes = null;
+    try {
       serverRes = await callAuthApi('/api/auth/login', {
+        username: cleanUsername,
         email: normEmail,
-        password: password
+        password: password,
+        otp: activeProof ? undefined : enteredOtp,
+        otpProofToken: activeProof || undefined
       });
     } catch (apiErr) {
+      if (apiErr.data && apiErr.data.otpVerified && apiErr.data.otpProofToken) {
+        markLoginOtpVerifiedState(normEmail, apiErr.data.otpProofToken);
+      }
       if (apiErr.data && apiErr.data.locked) {
         const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
         start12HourLockoutTimer(remaining);
         throw new Error(`🔒 Account lock hai. Kripya ${formatRemainingDuration(remaining)} baad try karein.`);
       }
-
-      if (apiErr.status === 403 && apiErr.data && apiErr.data.requiresOtp) {
-        openOtpModal(normEmail, apiErr.data.expiresAt);
-        if (typeof showToast === 'function') {
-          showToast('✉️ ' + (apiErr.data.error || apiErr.data.message || 'Email verification ke liye OTP bheja gaya hai.'));
-        }
-        return { success: false, requiresOtp: true };
-      }
-
-      throw new Error(apiErr.message || 'Authentication server se connect nahi ho saka. Kripya dobara try karein.');
-    }
-
-    if (serverRes && serverRes.requiresOtp) {
-      openOtpModal(normEmail, serverRes.expiresAt);
-      if (typeof showToast === 'function') {
-        showToast('✉️ ' + (serverRes.message || 'OTP aapki email par bheja gaya hai.'));
-      }
-      return { success: false, requiresOtp: true };
+      throw new Error(apiErr.message || 'Login fail ho gaya. Kripya details check karein.');
     }
 
     if (!serverRes || !serverRes.success || !serverRes.user) {
       throw new Error((serverRes && serverRes.error) || 'Login fail ho gaya.');
     }
 
-    customToken = serverRes.customToken;
-    userProfile = serverRes.user;
+    const sessionResult = await applyAuthenticatedSession(serverRes.user, {
+      customToken: serverRes.customToken,
+      orders: serverRes.orders,
+      welcomeToast: '👋 Welcome back, ' + serverRes.user.name + '!'
+    });
 
-    if (customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
-      try {
-        if (typeof window.firebaseAuth.setPersistence === 'function' && window.firebase?.auth?.Auth?.Persistence) {
-          await window.firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
-        }
-        await window.firebaseAuth.signInWithCustomToken(customToken);
-      } catch (stErr) {
-        console.warn('signInWithCustomToken notice:', stErr);
-      }
+    resetLoginOtpVerification(true);
+
+    return {
+      success: true,
+      user: sessionResult.user,
+      ordersCount: sessionResult.ordersCount
+    };
+  }
+
+  async function handleResetPasswordLogin({ username, email, newPassword, otp, otpProofToken }) {
+    ensureModals();
+
+    const cleanUsername = String(username || '').trim();
+    const normEmail = String(email || '').trim().toLowerCase();
+    const enteredOtp = String(otp || getLoginInlineOtpCode() || '').trim();
+    const activeProof = otpProofToken || (loginOtpVerified && activeLoginEmail === normEmail ? loginOtpProofToken : '');
+
+    if (!cleanUsername || cleanUsername.length < 2) {
+      throw new Error('Kripya apna purana User Name enter karein.');
+    }
+    if (!isValidEmail(normEmail)) {
+      throw new Error('Kripya valid Email ID enter karein.');
+    }
+    if (!activeProof && (!enteredOtp || !/^\d{6}$/.test(enteredOtp))) {
+      throw new Error('Kripya pehle Email ID par "Send OTP" dabayein aur 6-digit OTP verify karein.');
+    }
+    if (!newPassword || String(newPassword).length < 6) {
+      throw new Error('Naya password kam se kam 6 characters ka hona chahiye.');
     }
 
-    if (userProfile) {
-      try {
-        localStorage.removeItem('gta_orders_vault');
-        localStorage.removeItem('gta_last_order_id');
-        localStorage.removeItem('vicevault_user_address');
-        localStorage.removeItem('vicevault_vvip_active');
-        localStorage.removeItem('vicevault_registered_users');
-        if (typeof window.resetCheckoutAddressForm === 'function') window.resetCheckoutAddressForm();
-      } catch (e) {}
-      localStorage.setItem('vicevault_current_user', JSON.stringify(userProfile));
-      localStorage.setItem('vicevault_vvip_active', userProfile.isVvip ? 'true' : 'false');
-
-      if (typeof closeAuthModal === 'function') closeAuthModal(true);
-      if (typeof updateNavUserProfile === 'function') updateNavUserProfile(userProfile);
-      if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
-      if (typeof window.renderProductPage === 'function') window.renderProductPage();
-      if (typeof window.updateUserOrdersBadge === 'function') window.updateUserOrdersBadge();
-      if (typeof window.syncUserOrdersFromServer === 'function') window.syncUserOrdersFromServer();
-      if (typeof showToast === 'function') {
-        showToast('👋 Welcome back, ' + userProfile.name + '!');
+    let serverRes = null;
+    try {
+      serverRes = await callAuthApi('/api/auth/reset-password', {
+        username: cleanUsername,
+        email: normEmail,
+        newPassword: String(newPassword),
+        otp: activeProof ? undefined : enteredOtp,
+        otpProofToken: activeProof || undefined
+      });
+    } catch (apiErr) {
+      if (apiErr.data && apiErr.data.locked) {
+        const remaining = Number(apiErr.data.remainingWaitSeconds) || (12 * 3600);
+        start12HourLockoutTimer(remaining);
       }
-
-      if (!userProfile.addressCompleted && !userProfile.address && !userProfile.street) {
-        setTimeout(() => {
-          if (typeof window.openUserAddressModal === 'function') {
-            window.openUserAddressModal(userProfile);
-          }
-        }, 400);
-      }
-
-      return { success: true, user: userProfile };
+      throw new Error(apiErr.message || 'Password reset nahi ho saka.');
     }
 
-    throw new Error('Login fail ho gaya.');
+    if (!serverRes || !serverRes.success || !serverRes.user) {
+      throw new Error((serverRes && serverRes.error) || 'Password reset fail ho gaya.');
+    }
+
+    const sessionResult = await applyAuthenticatedSession(serverRes.user, {
+      customToken: serverRes.customToken,
+      orders: serverRes.orders,
+      welcomeToast: '🔐 Password reset! Welcome back, ' + serverRes.user.name + '!'
+    });
+
+    resetLoginOtpVerification(true);
+
+    return {
+      success: true,
+      user: sessionResult.user,
+      ordersCount: sessionResult.ordersCount
+    };
   }
 
   // ==========================================
@@ -944,6 +1285,7 @@
     let verified = false;
     let customToken = null;
     let verifiedUser = null;
+    let verifiedOrders = null;
     let serverErrMessage = '';
 
     // Strictly verify OTP with backend server
@@ -953,6 +1295,7 @@
         verified = true;
         customToken = data.customToken;
         verifiedUser = data.user || null;
+        verifiedOrders = Array.isArray(data.orders) ? data.orders : null;
       }
     } catch (apiErr) {
       if (apiErr.data && apiErr.data.locked) {
@@ -967,42 +1310,20 @@
     }
 
     if (verified) {
-      clearInterval(otpCountdownInterval);
-      clearInterval(resendCooldownInterval);
+      if (otpExpiryTimers.modal) clearInterval(otpExpiryTimers.modal);
+      if (resendCooldownTimers.modal) clearInterval(resendCooldownTimers.modal);
       window._isRegisterEmailVerified = true;
 
-      if (customToken && window.firebaseAuth && typeof window.firebaseAuth.signInWithCustomToken === 'function') {
-        try {
-          if (typeof window.firebaseAuth.setPersistence === 'function' && window.firebase?.auth?.Auth?.Persistence) {
-            await window.firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
-          }
-          await window.firebaseAuth.signInWithCustomToken(customToken);
-        } catch (e) {}
-      }
-
       if (verifiedUser) {
-        try {
-          localStorage.removeItem('gta_orders_vault');
-          localStorage.removeItem('gta_last_order_id');
-          localStorage.removeItem('vicevault_user_address');
-          localStorage.removeItem('vicevault_vvip_active');
-          localStorage.removeItem('vicevault_registered_users');
-          if (typeof window.resetCheckoutAddressForm === 'function') window.resetCheckoutAddressForm();
-        } catch (e) {}
-        localStorage.setItem('vicevault_current_user', JSON.stringify(verifiedUser));
-        localStorage.setItem('vicevault_vvip_active', verifiedUser.isVvip ? 'true' : 'false');
-        if (typeof updateNavUserProfile === 'function') updateNavUserProfile(verifiedUser);
-        if (typeof window.updateStoreVvipPricing === 'function') window.updateStoreVvipPricing();
-        if (typeof window.renderProductPage === 'function') window.renderProductPage();
-        if (typeof window.updateUserOrdersBadge === 'function') window.updateUserOrdersBadge();
-        if (typeof window.syncUserOrdersFromServer === 'function') window.syncUserOrdersFromServer();
+        await applyAuthenticatedSession(verifiedUser, {
+          customToken,
+          orders: verifiedOrders,
+          welcomeToast: '🎉 OTP verify ho gaya! Account logged in & unlocked.'
+        });
       }
 
       closeOtpModal();
       if (typeof closeAuthModal === 'function') closeAuthModal(true);
-      if (typeof showToast === 'function') {
-        showToast('🎉 OTP verify ho gaya! Account logged in & unlocked.');
-      }
 
       if (verifiedUser && !verifiedUser.addressCompleted && !verifiedUser.address && !verifiedUser.street) {
         setTimeout(() => {
@@ -1038,11 +1359,11 @@
       return;
     }
 
-    startResendCooldown(60);
+    startResendCooldown(60, 'modal');
     try {
       const data = await callAuthApi('/api/auth/send-otp', { email });
       if (data && data.success) {
-        if (data.expiresAt) startOtpExpiryCountdown(Number(data.expiresAt));
+        if (data.expiresAt) startOtpExpiryCountdown(Number(data.expiresAt), 'modal');
         if (typeof showToast === 'function') {
           showToast(`✉️ Naya OTP aapki email (${email}) par bhej diya gaya hai!`);
         }
@@ -1075,6 +1396,7 @@
         await window.firebaseAuth.signOut();
       } catch (e) {}
     }
+    resetLoginOtpVerification(true);
     localStorage.removeItem('vicevault_current_user');
     if (typeof updateNavGuestProfile === 'function') updateNavGuestProfile();
     if (typeof showToast === 'function') showToast('Logged out successfully.');
@@ -1114,13 +1436,13 @@
     }
 
     clearOtpBoxes();
-    startOtpExpiryCountdown(expiresAt);
+    startOtpExpiryCountdown(expiresAt, 'modal');
   }
 
   function closeOtpModal() {
     const modal = document.getElementById('firebaseOtpModal');
     if (modal) modal.classList.add('hidden');
-    if (otpCountdownInterval) clearInterval(otpCountdownInterval);
+    if (otpExpiryTimers.modal) clearInterval(otpExpiryTimers.modal);
   }
 
   // ==========================================
@@ -1214,6 +1536,10 @@
   window.sendOtpFromRegisterForm = sendOtpFromRegisterForm;
   window.verifyOtpFromRegisterForm = verifyOtpFromRegisterForm;
   window.resendOtpFromRegisterForm = resendOtpFromRegisterForm;
+  window.sendOtpFromLoginForm = sendOtpFromLoginForm;
+  window.verifyOtpFromLoginForm = verifyOtpFromLoginForm;
+  window.resendOtpFromLoginForm = resendOtpFromLoginForm;
+  window.resetLoginOtpVerification = resetLoginOtpVerification;
   window.__AUTH_API_BASE__ = API_BASE;
 
   // Export public service API
@@ -1222,12 +1548,20 @@
     getFirebaseIdToken,
     handleSignUp,
     handleLogin,
+    handleResetPasswordLogin,
     signOut,
     verifyEnteredOtp,
     resendOtp,
     sendOtpFromRegisterForm,
     verifyOtpFromRegisterForm,
     resendOtpFromRegisterForm,
+    sendOtpFromLoginForm,
+    verifyOtpFromLoginForm,
+    resendOtpFromLoginForm,
+    resetLoginOtpVerification,
+    isLoginOtpVerified: () => loginOtpVerified,
+    getLoginOtpProofToken: () => loginOtpProofToken,
+    getLoginInlineOtpCode,
     sendOtpForEmail,
     verifyOtpForEmail,
     openOtpModal,
