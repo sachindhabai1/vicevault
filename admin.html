@@ -1135,6 +1135,7 @@
               <span class="font-medium text-white">${escapeHtml(cust.name)}</span>
               ${order.isVvipOrder ? `<span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[9px] font-black bg-gradient-to-r from-amber-500/20 to-purple-500/20 text-amber-300 border border-amber-400/40 shadow-sm">💎 VVIP+ (10% OFF)</span>` : ''}
               ${order.vvipPassFee >= 69 ? `<span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/15 text-emerald-300 border border-emerald-400/40">+₹69 Pass</span>` : ''}
+              ${(Number(order.addressUpdateCount) > 0 || order.addressUpdatedByCustomerAt) ? `<span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/15 text-amber-300 border border-amber-400/35">📍 Address Updated</span>` : ''}
             </div>
             <div class="text-[11px] text-[#86868b] flex items-center gap-1 mt-0.5">
               <span>📞 ${escapeHtml(cust.phone)}</span>
@@ -1294,7 +1295,10 @@
 
       content.innerHTML = `
         <div class="apple-glass-inner p-4 rounded-2xl space-y-1.5">
-          <p class="text-[10px] text-[#F0D9B5] uppercase font-semibold tracking-wider">Customer Details</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[10px] text-[#F0D9B5] uppercase font-semibold tracking-wider">Customer Details</p>
+            ${(Number(order.addressUpdateCount) > 0 || order.addressUpdatedByCustomerAt) ? `<span class="text-[9px] font-bold text-amber-300 bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 rounded-full">📍 Address Updated by Customer (Before Shipping)</span>` : ''}
+          </div>
           <p class="text-sm font-semibold text-white">${escapeHtml(cust.name)}</p>
           <p class="text-xs text-[#86868b]">Phone: <strong class="text-white">${escapeHtml(cust.phone)}</strong></p>
           <p class="text-xs text-[#86868b]">Address: ${escapeHtml(cust.address)}, ${escapeHtml(cust.city)}, ${escapeHtml(cust.state)} - ${escapeHtml(cust.pincode)}</p>

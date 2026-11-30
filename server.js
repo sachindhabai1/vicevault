@@ -2265,9 +2265,24 @@ app.get('/api/user/orders', async (req, res) => {
   }
 });
 
+const PRE_SHIPPING_EDITABLE_STATUSES = new Set([
+  'pending',
+  'confirmed',
+  'processing',
+  'packing',
+  'order received',
+  'order confirmed'
+]);
+
+function isOrderAddressEditableStatus(status) {
+  const norm = String(status || 'Pending').trim().toLowerCase();
+  return PRE_SHIPPING_EDITABLE_STATUSES.has(norm);
+}
+
 /**
  * PUT /api/user/orders/:orderId/address
- * Allows an authenticated customer to change delivery address on their own Pending order individually
+ * Allows an authenticated customer to change delivery address on their own order
+ * right up until the order is shipped/dispatched (Pending, Confirmed, Packing).
  */
 app.put('/api/user/orders/:orderId/address', authLimiter, async (req, res) => {
   try {
@@ -2305,8 +2320,11 @@ app.put('/api/user/orders/:orderId/address', authLimiter, async (req, res) => {
     }
 
     const currentStatus = String(orderData.status || orderData.orderStatus || 'Pending').trim();
-    if (currentStatus !== 'Pending') {
-      return res.status(400).json({ success: false, error: `Order status "${currentStatus}" ho chuka hai; ab address sirf Pending orders ke liye edit ho sakta hai.` });
+    if (!isOrderAddressEditableStatus(currentStatus)) {
+      const msg = currentStatus.toLowerCase() === 'cancelled'
+        ? 'Yeh order cancel ho chuka hai; ab iska delivery address change nahi ho sakta.'
+        : `Yeh order "${currentStatus}" ho chuka hai — shipping start hone ke baad delivery address change nahi ho sakta.`;
+      return res.status(400).json({ success: false, statusLocked: true, orderStatus: currentStatus, error: msg });
     }
 
     const body = req.body || {};
@@ -2342,14 +2360,17 @@ app.put('/api/user/orders/:orderId/address', authLimiter, async (req, res) => {
 
     await matchedSnap.ref.set({
       customer: updatedCustomer,
+      addressUpdatedByCustomerAt: admin.firestore.FieldValue.serverTimestamp(),
+      addressUpdateCount: admin.firestore.FieldValue.increment(1),
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
 
     return res.json({
       success: true,
       orderId: orderData.orderId || matchedSnap.id,
+      status: currentStatus,
       customer: updatedCustomer,
-      message: 'Is order ka delivery address safaltapoorvak update ho gaya!'
+      message: 'Is order ka delivery address shipping se pehle safaltapoorvak change ho gaya!'
     });
   } catch (error) {
     console.error('❌ [Order Address Update Error]:', error);
